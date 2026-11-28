@@ -28,10 +28,10 @@ func TestLuaPrintsTheActionForThisBinary(t *testing.T) {
 	assert.Contains(t, out.String(), "local bin = "+luaString(bin)+"\n")
 	assert.Contains(t, out.String(), `name = "sesh_picker"`)
 	// The layer runs on the session's machine, which may lack rex-sesh.
-	assert.Contains(t, out.String(), `local argv = { "/bin/sh", "-c", start, bin, "picker" }`)
+	assert.Contains(t, out.String(), `local argv = { "/bin/sh", "-c", start, remote and "" or bin, "picker" }`)
 	assert.Contains(t, out.String(), "local start = "+luaString(pickerStart)+"\n")
 	// Only a key or the palette names the app that opened the picker.
-	assert.Contains(t, out.String(), `if opener and ctx.client_id and (ctx.origin == "key" or ctx.origin == "palette") then
+	assert.Contains(t, out.String(), `if not remote and ctx.client_id and (ctx.origin == "key" or ctx.origin == "palette") then
     argv[#argv + 1] = "--opener"
     argv[#argv + 1] = ctx.client_id`)
 	assert.NotContains(t, out.String(), `"--client"`)
@@ -241,7 +241,11 @@ func TestLuaPickerUsesShOnLinuxAndMacHosts(t *testing.T) {
 		argv, shell := runPickerAction(t, server, map[string]string{"devbox": "linux_amd64"}, func(src string) string {
 			return strings.Replace(src, `local config_os = "`+runtime.GOOS+`"`, `local config_os = "linux"`, 1)
 		})
-		assert.Equal(t, sh, argv, "server %q", server)
+		if server == "" {
+			assert.Equal(t, sh, argv)
+		} else {
+			assert.Equal(t, []string{"/bin/sh", "-c", pickerStart, "", "picker"}, argv, "server %q", server)
+		}
 		assert.Empty(t, shell, "server %q", server)
 	}
 }

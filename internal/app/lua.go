@@ -22,13 +22,9 @@ var seshLuaTemplate string
 
 var seshLua = template.Must(template.New("sesh.lua").Funcs(template.FuncMap{"lua": luaString, "luaList": luaList}).Parse(seshLuaTemplate))
 
-// pickerStart is the shell script the picker's layer runs on a Linux or
-// macOS machine, as sh -c pickerStart BIN picker [--opener ID]. The layer
-// runs on the machine that holds the session, which for a session on another
-// host is not this one. There BIN is missing, so the script runs that host's
-// own copy, which "just install-host" puts in ~/.local/bin, and leaves out
-// --opener, because the app has another client ID on that host's server. A
-// Windows host runs launcher.WindowsPicker instead.
+// pickerStart receives the config binary as $0 for local sessions. Remote
+// sessions pass an empty $0 and use the host copy installed by just install-host.
+// The opener belongs to the local Rex server, so remote launches omit it.
 const pickerStart = `if [ -x "$0" ]; then exec "$0" "$@"; fi
 for c in "$HOME/.local/bin/rex-sesh" "$(command -v rex-sesh)"; do
   if [ -n "$c" ] && [ -x "$c" ]; then exec "$c" "$1"; fi
