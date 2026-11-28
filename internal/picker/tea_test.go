@@ -1949,7 +1949,7 @@ func TestSmearTrailKeepsCurrentSessionRowInPlace(t *testing.T) {
 
 				assert.Equal(t, 80, lipgloss.Width(got))
 				// The trail takes the rail's two cells; the rest of the row stays put.
-				assert.Equal(t, ansi.Cut(still, 2, 80), ansi.Cut(ansi.Strip(got), 2, 80))
+				assert.Equal(t, rail+" "+ansi.Cut(still, 2, 80), ansi.Strip(got))
 			})
 		}
 	}
