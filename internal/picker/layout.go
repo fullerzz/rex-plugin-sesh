@@ -13,6 +13,7 @@ import (
 	"bloomfx.dev/bloom/on"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const (
@@ -312,7 +313,9 @@ func (m teaModel) listRow(i, width int) string {
 	treePrefix := worktreeTreePrefix(m.list.Filtered, i)
 	line := strings.TrimSuffix(rowWithRail(m.list.Filtered[i], selected, width, m.showIcons, m.replaceWorktreeIcon, m.hidePath, m.list.Query, selectedRail, m.agentSpinner.View(), treePrefix), "\n")
 	if rail, age := m.smearRail(i); rail != "" {
-		line = m.smear.trailStyle(age).Render(rail+" ") + strings.TrimPrefix(line, "  ")
+		// Replace the rail's two cells by position: the current session's
+		// rail is a styled ◆, not two plain spaces.
+		line = m.smear.trailStyle(age).Render(rail+" ") + ansi.Cut(line, 2, width)
 	}
 	return line
 }

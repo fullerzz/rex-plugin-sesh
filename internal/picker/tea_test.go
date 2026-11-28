@@ -1921,6 +1921,40 @@ func TestSelectedRowUsesRailAndPreservesSourceColor(t *testing.T) {
 	assert.NotContains(t, got, "48;5;")
 }
 
+func TestSmearTrailKeepsCurrentSessionRowInPlace(t *testing.T) {
+	for _, preset := range []string{"crisp", "gooey", "ghost"} {
+		for _, tc := range []struct {
+			name           string
+			selected, tail int
+		}{
+			{name: "moving down", selected: 2, tail: 0},
+			{name: "moving up", selected: 0, tail: 2},
+		} {
+			t.Run(preset+" "+tc.name, func(t *testing.T) {
+				m := newTeaModel([]model.Session{
+					{Source: "rex", Name: "alpha", SessionID: "s1"},
+					{Source: "rex", Name: "beta", SessionID: "s2", Attached: true},
+					{Source: "rex", Name: "gamma", SessionID: "s3"},
+				}, Options{})
+				m.smear = newSmearPreset(preset)
+				require.True(t, m.list.Filtered[1].Attached)
+				m.list.Selected = tc.selected
+				still := ansi.Strip(m.listRow(1, 80))
+
+				m.smearTail = tc.tail
+				m.smearActive = true
+				rail, _ := m.smearRail(1)
+				require.NotEmpty(t, rail, "the trail must cross the current session's row")
+				got := m.listRow(1, 80)
+
+				assert.Equal(t, 80, lipgloss.Width(got))
+				// The trail takes the rail's two cells; the rest of the row stays put.
+				assert.Equal(t, rail+" "+ansi.Cut(still, 2, 80), ansi.Strip(got))
+			})
+		}
+	}
+}
+
 func TestListViewHighlightsCaseInsensitiveQueryMatches(t *testing.T) {
 	m := newTeaModel([]model.Session{{
 		Name:     "workspace-API",
