@@ -9,7 +9,9 @@ import (
 	"io"
 	"os"
 
+	"github.com/fullerzz/rex-plugin-sesh/internal/model"
 	"github.com/fullerzz/rex-plugin-sesh/internal/rex"
+	"github.com/fullerzz/rex-plugin-sesh/internal/sources"
 	"github.com/fullerzz/rex-plugin-sesh/internal/state"
 )
 
@@ -59,7 +61,11 @@ func (a *App) last(ctx context.Context, args []string) error {
 			return fmt.Errorf("read session history: %w", err)
 		}
 	}
-	src := a.rexSource(os.Getenv("REX_BLOCK"))
+	// Only this machine is listed up front. A host is asked for its sessions
+	// only when the history search reaches a visit on it, so a host that is
+	// away cannot delay a switch between this machine's sessions.
+	local, hosts := a.rexClients()
+	src := sessionSource(os.Getenv("REX_BLOCK"), local, nil)
 	_, _ = src.List(ctx)
 	if src.err != nil {
 		return fmt.Errorf("list Rex sessions: %w", src.err)
@@ -95,7 +101,7 @@ func (a *App) last(ctx context.Context, args []string) error {
 	}
 	// With no reliable opener, previousVisit takes the newest recorded
 	// visit as current and RecordSwitch retains it behind the destination.
-	stateOf := visitStates(src.rows, src.listedHosts)
+	stateOf := lazyVisitStates(ctx, src.rows, hosts)
 	previous, status := previousVisit(h.Visits(key), origin, stateOf)
 	switch status {
 	case visitUnknown:
@@ -123,6 +129,45 @@ func (a *App) last(ctx context.Context, args []string) error {
 	}
 	a.recordSwitch(key, origin, previous, h.Revision(key))
 	return nil
+}
+
+// lazyVisitStates judges a visit on this machine against local, the sessions
+// listed here. The first visit on a host lists that host's sessions, bounded
+// by sources.HostTimeout, and later visits on it reuse that answer. A host
+// that does not answer, or no hosts at all, leaves its visits unknown.
+func lazyVisitStates(ctx context.Context, local []model.Session, hosts sources.RexHosts) func(state.Visit) visitState {
+	localState := visitStates(local, nil)
+	byHost := make(map[string]func(state.Visit) visitState)
+	return func(v state.Visit) visitState {
+		if v.Host == "" || hosts == nil {
+			return localState(v)
+		}
+		judge, ok := byHost[v.Host]
+		if !ok {
+			judge = hostVisitStates(ctx, hosts.Host(v.Host))
+			byHost[v.Host] = judge
+		}
+		return judge(v)
+	}
+}
+
+func hostVisitStates(ctx context.Context, host sources.SessionLister) func(state.Visit) visitState {
+	ctx, cancel := context.WithTimeout(ctx, sources.HostTimeout)
+	defer cancel()
+	sessions, err := host.Sessions(ctx, "")
+	if err != nil {
+		return func(state.Visit) visitState { return visitUnknown }
+	}
+	open := make(map[string]bool, len(sessions))
+	for _, s := range sessions {
+		open[s.ID] = true
+	}
+	return func(v state.Visit) visitState {
+		if open[v.SessionID] {
+			return visitOpen
+		}
+		return visitClosed
+	}
 }
 
 // A CLI action identifies a terminal session, but its client is the command

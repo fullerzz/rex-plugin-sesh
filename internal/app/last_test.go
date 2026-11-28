@@ -85,6 +85,22 @@ func TestLastResolvesRemoteVisitAndSkipsClosedSessions(t *testing.T) {
 	assert.Len(t, selectCalls(t, os.Getenv("FAKE_REX_LOG")), 1)
 }
 
+// A host that is away must not delay a switch between this machine's
+// sessions: hosts are asked only when the history search reaches them.
+func TestLastBetweenLocalSessionsAsksNoHost(t *testing.T) {
+	useHistoryDir(t)
+	log := filepath.Join(t.TempDir(), "rex.log")
+	t.Setenv("FAKE_REX_LOG", log)
+	useFakeRex(t, strings.Replace(fakeRexHosts, `{"session_id":"session:1","label":"api"}`, `{"session_id":"session:1","label":"api"},{"session_id":"session:2","label":"web"}`, 1))
+	key := "id:client:app"
+	away := state.Visit{Host: "away", SessionID: "session:unknown"}
+	recordSwitches(t, key, [2]state.Visit{away, localVisit("session:2")}, [2]state.Visit{localVisit("session:2"), localVisit("session:1")})
+	require.NoError(t, (&App{}).Run(t.Context(), []string{"last", "--client", "client:app"}))
+	assert.Equal(t, []string{"--autostart=false -C client:app do session.select session_id=session:2"}, selectCalls(t, log))
+	assert.Empty(t, callsMatching(t, log, "hosts"))
+	assert.Empty(t, callsMatching(t, log, "-S "))
+}
+
 func TestOverlappingLastActionsToggleFromTheLatestAcceptedVisit(t *testing.T) {
 	useHistoryDir(t)
 	dir := t.TempDir()
