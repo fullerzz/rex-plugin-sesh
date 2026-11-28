@@ -9,9 +9,9 @@ import (
 	"github.com/fullerzz/rex-plugin-sesh/internal/rex"
 )
 
-// hostTimeout bounds listing the hosts and each host's sessions, so a host
+// HostTimeout bounds listing the hosts and each host's sessions, so a host
 // that is away delays the listing by at most this long.
-const hostTimeout = 3 * time.Second
+const HostTimeout = 3 * time.Second
 
 // SessionLister lists the sessions on a Rex server. selfBlockID, when set,
 // marks the session that holds that block as current.
@@ -84,7 +84,7 @@ func (s RexSessions) listHosts(ctx context.Context) []hostSessions {
 	if s.Hosts == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, hostTimeout)
+	ctx, cancel := context.WithTimeout(ctx, HostTimeout)
 	defer cancel()
 	labels, err := s.Hosts.Hosts(ctx)
 	if err != nil {

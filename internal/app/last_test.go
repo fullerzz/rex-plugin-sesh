@@ -85,6 +85,99 @@ func TestLastResolvesRemoteVisitAndSkipsClosedSessions(t *testing.T) {
 	assert.Len(t, selectCalls(t, os.Getenv("FAKE_REX_LOG")), 1)
 }
 
+// A host that is away must not delay a switch between this machine's
+// sessions: hosts are asked only when the history search reaches them.
+func TestLastBetweenLocalSessionsAsksNoHost(t *testing.T) {
+	useHistoryDir(t)
+	log := filepath.Join(t.TempDir(), "rex.log")
+	t.Setenv("FAKE_REX_LOG", log)
+	useFakeRex(t, strings.Replace(fakeRexHosts, `{"session_id":"session:1","label":"api"}`, `{"session_id":"session:1","label":"api"},{"session_id":"session:2","label":"web"}`, 1))
+	key := "id:client:app"
+	away := state.Visit{Host: "away", SessionID: "session:unknown"}
+	recordSwitches(t, key, [2]state.Visit{away, localVisit("session:2")}, [2]state.Visit{localVisit("session:2"), localVisit("session:1")})
+	require.NoError(t, (&App{}).Run(t.Context(), []string{"last", "--client", "client:app"}))
+	assert.Equal(t, []string{"--autostart=false -C client:app do session.select session_id=session:2"}, selectCalls(t, log))
+	assert.Empty(t, callsMatching(t, log, "hosts"))
+	assert.Empty(t, callsMatching(t, log, "-S "))
+}
+
+// A host that answers without a visited session closes that visit, so the
+// search moves on, and its answer serves every later visit on it.
+func TestLastSkipsVisitsAHostNoLongerListsAndAsksItOnce(t *testing.T) {
+	useHistoryDir(t)
+	log := filepath.Join(t.TempDir(), "rex.log")
+	t.Setenv("FAKE_REX_LOG", log)
+	useFakeRex(t, strings.Replace(fakeRexHosts, `{"session_id":"session:1","label":"api"}`, `{"session_id":"session:1","label":"api"},{"session_id":"session:2","label":"web"}`, 1))
+	key := "id:client:app"
+	closedA, closedB := state.Visit{Host: "devbox", SessionID: "closed-a"}, state.Visit{Host: "devbox", SessionID: "closed-b"}
+	recordSwitches(t, key, [2]state.Visit{localVisit("session:2"), closedB}, [2]state.Visit{closedB, closedA}, [2]state.Visit{closedA, localVisit("session:1")})
+	require.NoError(t, (&App{}).Run(t.Context(), []string{"last", "--client", "client:app"}))
+	assert.Equal(t, []string{"--autostart=false -C client:app do session.select session_id=session:2"}, selectCalls(t, log))
+	assert.Len(t, callsMatching(t, log, "-S devbox do -"), 1)
+}
+
+// The hosts the search can reach are asked at once, so slow hosts with
+// closed visits cost one wait rather than one each. Each fake host answers
+// only after the other has been asked, which asking in turn cannot satisfy.
+func TestLastAsksReachableHostsInParallel(t *testing.T) {
+	useHistoryDir(t)
+	log := filepath.Join(t.TempDir(), "rex.log")
+	t.Setenv("FAKE_REX_LOG", log)
+	waitFor := func(self, other string) string {
+		return `  *"-S ` + self + ` do -"*) until grep -q -- "-S ` + other + ` do -" "$FAKE_REX_LOG"; do sleep 0.01; done; printf '%s' '{"sessions":[]}' ;;` + "\n"
+	}
+	script := strings.Replace(fakeRexHosts, "case \"$*\" in\n", "case \"$*\" in\n"+waitFor("north", "south")+waitFor("south", "north"), 1)
+	useFakeRex(t, strings.Replace(script, `{"session_id":"session:1","label":"api"}`, `{"session_id":"session:1","label":"api"},{"session_id":"session:2","label":"web"}`, 1))
+	key := "id:client:app"
+	north, south := state.Visit{Host: "north", SessionID: "gone"}, state.Visit{Host: "south", SessionID: "gone"}
+	recordSwitches(t, key, [2]state.Visit{localVisit("session:2"), south}, [2]state.Visit{south, north}, [2]state.Visit{north, localVisit("session:1")})
+	require.NoError(t, (&App{}).Run(t.Context(), []string{"last", "--client", "client:app"}))
+	assert.Equal(t, []string{"--autostart=false -C client:app do session.select session_id=session:2"}, selectCalls(t, log))
+	assert.Len(t, callsMatching(t, log, "-S north do -"), 1)
+	assert.Len(t, callsMatching(t, log, "-S south do -"), 1)
+}
+
+// A captured history that another switch has made stale must not send the
+// search to a host the current history never reaches.
+func TestLastSearchesCurrentHistoryNotAStaleCapture(t *testing.T) {
+	useHistoryDir(t)
+	log := filepath.Join(t.TempDir(), "rex.log")
+	t.Setenv("FAKE_REX_LOG", log)
+	t.Setenv("FAKE_REX_SESSIONS", `{"sessions":[{"session_id":"a"},{"session_id":"b"}]}`)
+	useFakeRex(t, strings.Replace(fakeRexLabelled, "case \"$*\" in\n", "case \"$*\" in\n  *\"-S away \"*) exit 1 ;;\n", 1))
+	key := "id:client:mac"
+	recordSwitches(t, key, [2]state.Visit{{Host: "away", SessionID: "x"}, localVisit("a")})
+	captured, err := os.ReadFile(state.HistoryPath(stateDir()))
+	require.NoError(t, err)
+	recordSwitches(t, key, [2]state.Visit{localVisit("a"), localVisit("b")})
+	a := &App{In: bytes.NewReader(captured)}
+	require.NoError(t, a.Run(t.Context(), []string{"last", "--opener", "client:mac", "--opener-session", "a", "--opener-history-stdin"}))
+	assert.Equal(t, []string{"--autostart=false -C client:mac do session.select session_id=a"}, selectCalls(t, log))
+	assert.Empty(t, callsMatching(t, log, "-S away"))
+}
+
+// A host is asked before the switch lock is taken, so a slow host holds up
+// no other switch for the same app.
+func TestLastAsksHostsBeforeTakingTheSwitchLock(t *testing.T) {
+	useHistoryDir(t)
+	log := filepath.Join(t.TempDir(), "rex.log")
+	t.Setenv("FAKE_REX_LOG", log)
+	useFakeRex(t, strings.ReplaceAll(fakeRexHosts, `"kind":"app"`, `"kind":"app","label":"Mac"`))
+	key := "id:client:app"
+	remote := state.Visit{Host: "devbox", SessionID: "session:9"}
+	recordSwitches(t, key, [2]state.Visit{remote, localVisit("session:1")})
+	unlock, err := state.LockSwitches(stateDir(), key, time.Second)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- (&App{}).Run(t.Context(), []string{"last", "--client", "client:app"}) }()
+	require.Eventually(t, func() bool { return len(callsMatching(t, log, "-S devbox do -")) == 1 }, 5*time.Second, 20*time.Millisecond)
+	assert.Empty(t, selectCalls(t, log))
+	require.NoError(t, unlock())
+	require.NoError(t, <-done)
+	assert.Equal(t, []string{"--autostart=false -S devbox -C client:devbox-app do session.select session_id=session:9"}, selectCalls(t, log))
+	assert.Len(t, callsMatching(t, log, "-S devbox do -"), 1)
+}
+
 func TestOverlappingLastActionsToggleFromTheLatestAcceptedVisit(t *testing.T) {
 	useHistoryDir(t)
 	dir := t.TempDir()
