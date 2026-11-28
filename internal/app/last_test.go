@@ -101,6 +101,43 @@ func TestLastBetweenLocalSessionsAsksNoHost(t *testing.T) {
 	assert.Empty(t, callsMatching(t, log, "-S "))
 }
 
+// A host that answers without a visited session closes that visit, so the
+// search moves on, and its answer serves every later visit on it.
+func TestLastSkipsVisitsAHostNoLongerListsAndAsksItOnce(t *testing.T) {
+	useHistoryDir(t)
+	log := filepath.Join(t.TempDir(), "rex.log")
+	t.Setenv("FAKE_REX_LOG", log)
+	useFakeRex(t, strings.Replace(fakeRexHosts, `{"session_id":"session:1","label":"api"}`, `{"session_id":"session:1","label":"api"},{"session_id":"session:2","label":"web"}`, 1))
+	key := "id:client:app"
+	closedA, closedB := state.Visit{Host: "devbox", SessionID: "closed-a"}, state.Visit{Host: "devbox", SessionID: "closed-b"}
+	recordSwitches(t, key, [2]state.Visit{localVisit("session:2"), closedB}, [2]state.Visit{closedB, closedA}, [2]state.Visit{closedA, localVisit("session:1")})
+	require.NoError(t, (&App{}).Run(t.Context(), []string{"last", "--client", "client:app"}))
+	assert.Equal(t, []string{"--autostart=false -C client:app do session.select session_id=session:2"}, selectCalls(t, log))
+	assert.Len(t, callsMatching(t, log, "-S devbox do -"), 1)
+}
+
+// A host is asked before the switch lock is taken, so a slow host holds up
+// no other switch for the same app.
+func TestLastAsksHostsBeforeTakingTheSwitchLock(t *testing.T) {
+	useHistoryDir(t)
+	log := filepath.Join(t.TempDir(), "rex.log")
+	t.Setenv("FAKE_REX_LOG", log)
+	useFakeRex(t, strings.ReplaceAll(fakeRexHosts, `"kind":"app"`, `"kind":"app","label":"Mac"`))
+	key := "id:client:app"
+	remote := state.Visit{Host: "devbox", SessionID: "session:9"}
+	recordSwitches(t, key, [2]state.Visit{remote, localVisit("session:1")})
+	unlock, err := state.LockSwitches(stateDir(), key, time.Second)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- (&App{}).Run(t.Context(), []string{"last", "--client", "client:app"}) }()
+	require.Eventually(t, func() bool { return len(callsMatching(t, log, "-S devbox do -")) == 1 }, 5*time.Second, 20*time.Millisecond)
+	assert.Empty(t, selectCalls(t, log))
+	require.NoError(t, unlock())
+	require.NoError(t, <-done)
+	assert.Equal(t, []string{"--autostart=false -S devbox -C client:devbox-app do session.select session_id=session:9"}, selectCalls(t, log))
+	assert.Len(t, callsMatching(t, log, "-S devbox do -"), 1)
+}
+
 func TestOverlappingLastActionsToggleFromTheLatestAcceptedVisit(t *testing.T) {
 	useHistoryDir(t)
 	dir := t.TempDir()

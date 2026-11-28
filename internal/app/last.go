@@ -78,6 +78,11 @@ func (a *App) last(ctx context.Context, args []string) error {
 	}
 	target.app, target.client = app, app.ID
 	key := historyKey(app)
+	// Ask the hosts the search reaches in the captured history before taking
+	// the lock, so a host that does not answer holds up no other switch for
+	// this app. The search under the lock reuses their answers.
+	stateOf := lazyVisitStates(ctx, src.rows, hosts)
+	_, _ = previousVisit(before.Visits(key), lastOrigin(target, openerVisit), stateOf)
 	// Serialize lookup, selection and recording with other switches for this app.
 	unlock, err := state.LockSwitches(stateDir(), key, switchLockTimeout)
 	if err != nil {
@@ -94,14 +99,10 @@ func (a *App) last(ctx context.Context, args []string) error {
 	}
 	var origin state.Visit
 	if h.Revision(key) == before.Revision(key) {
-		origin.SessionID = target.shownSessionID()
-		if openerVisit.SessionID != "" && target.opener == app.ID {
-			origin = openerVisit
-		}
+		origin = lastOrigin(target, openerVisit)
 	}
 	// With no reliable opener, previousVisit takes the newest recorded
 	// visit as current and RecordSwitch retains it behind the destination.
-	stateOf := lazyVisitStates(ctx, src.rows, hosts)
 	previous, status := previousVisit(h.Visits(key), origin, stateOf)
 	switch status {
 	case visitUnknown:
@@ -129,6 +130,16 @@ func (a *App) last(ctx context.Context, args []string) error {
 	}
 	a.recordSwitch(key, origin, previous, h.Revision(key))
 	return nil
+}
+
+// lastOrigin is the session the switch leaves: the opener's session when the
+// opener is the app being switched, else the session the app shows. It holds
+// only while no other switch for the app was recorded since history was read.
+func lastOrigin(target switchTarget, opener state.Visit) state.Visit {
+	if opener.SessionID != "" && target.opener == target.app.ID {
+		return opener
+	}
+	return state.Visit{SessionID: target.shownSessionID()}
 }
 
 // lazyVisitStates judges a visit on this machine against local, the sessions
