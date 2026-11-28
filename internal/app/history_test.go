@@ -447,11 +447,13 @@ case "$*" in
 esac`
 
 // useFakeFZF puts an fzf on PATH that picks the first row containing pick,
-// or cancels, as Esc does, when pick is "".
+// or cancels, as Esc does, when pick is "". With FAKE_FZF_INPUT set, it
+// also saves the rows it was given to that file.
 func useFakeFZF(t *testing.T, pick string) {
 	t.Helper()
 	dir := t.TempDir()
 	script := "#!/bin/sh\n" +
+		`[ -z "$FAKE_FZF_INPUT" ] || { cat > "$FAKE_FZF_INPUT"; exec < "$FAKE_FZF_INPUT"; }` + "\n" +
 		`[ -n "$FAKE_FZF_PICK" ] || exit 130` + "\n" +
 		`while IFS= read -r line; do case "$line" in *"$FAKE_FZF_PICK"*) printf '%s\n' "$line"; exit 0 ;; esac; done` + "\n" +
 		"exit 1\n"
@@ -511,6 +513,72 @@ func TestFZFPickerKeepsItsOriginAfterAnEarlierSwitch(t *testing.T) {
 	pick("api", "web")
 	pick("ops", "api")
 	assert.Equal(t, []state.Visit{localVisit("session:1"), localVisit("session:3"), localVisit("session:2")}, historyOf(t, "id:client:mac"))
+}
+
+// fakeRexABCD lists this machine's sessions from FAKE_REX_SESSIONS and, on
+// devbox, a session A that shares the ID of this machine's A.
+const fakeRexABCD = `case "$*" in
+  *"-S devbox do -"*) printf '%s' '{"sessions":[{"session_id":"a","label":"A"}]}' ;;
+  *"client ls"*) printf '%s' '{"clients":[{"client_id":"client:mac","info":{"kind":"app","label":"Mac"}}]}' ;;
+  *"hosts --json"*) printf '%s' '{"hosts":[{"host":{"label":"devbox"}}]}' ;;
+  *"session.select"*) ;;
+  *) printf '%s' "$FAKE_REX_SESSIONS" ;;
+esac`
+
+// With Rex order A, B, C, D, picking B, then A, then C opens the next
+// recent picker in C with C, A, B, D. Picking A again moves it to the front
+// once. Unvisited sessions keep Rex order, devbox's A stays apart from this
+// machine's A, and the directory keeps its configured place.
+func TestRecentPickerOrdersSessionsByVisit(t *testing.T) {
+	useHistoryDir(t)
+	useFakeRex(t, fakeRexABCD)
+	configureFakeSources(t, "10 /src\n")
+	input := filepath.Join(t.TempDir(), "fzf-input")
+	t.Setenv("FAKE_FZF_INPUT", input)
+	recent := writeConfig(t, "version = 1\n[picker]\nworkspace_sort = 'recent'\n[list]\nsource_order = ['zoxide', 'rex']\n")
+	rexOrder := writeConfig(t, "version = 1\n[list]\nsource_order = ['zoxide', 'rex']\n")
+	// pick opens the picker in current, chooses the row labelled row, or
+	// cancels when row is "", and returns the labels of the rows it showed.
+	pick := func(cfgPath, current, row string) []string {
+		t.Helper()
+		rows := `{"sessions":[{"session_id":"a","label":"A"},{"session_id":"b","label":"B"},{"session_id":"c","label":"C"},{"session_id":"d","label":"D"}]}`
+		t.Setenv("FAKE_REX_SESSIONS", strings.Replace(rows, `"label":"`+current+`"`, `"label":"`+current+`","current":true`, 1))
+		if row != "" {
+			row = "\t" + row + "\t"
+		}
+		useFakeFZF(t, row)
+		// A picker that never ran fzf must not report the previous rows.
+		require.NoError(t, os.RemoveAll(input))
+		require.NoError(t, (&App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}).Run(t.Context(), []string{"picker", "--fzf", "--opener", "client:mac", "--config", cfgPath}))
+		//nolint:gosec // input is in this test's temporary directory.
+		data, err := os.ReadFile(input)
+		require.NoError(t, err)
+		var labels []string
+		for line := range strings.Lines(string(data)) {
+			fields := strings.Split(line, "\t")
+			require.GreaterOrEqual(t, len(fields), 4, line)
+			labels = append(labels, fields[3])
+		}
+		return labels
+	}
+
+	pick(recent, "A", "B")
+	pick(recent, "B", "A")
+	pick(recent, "A", "C")
+	// The next picker opens in C, which puts C first even without a record,
+	// so check that this switch was recorded.
+	require.Equal(t, []state.Visit{localVisit("c"), localVisit("a"), localVisit("b")}, historyOf(t, "id:client:mac"))
+	assert.Equal(t, []string{"src", "C", "A", "B", "D", "[devbox] A"}, pick(recent, "C", ""))
+	assert.Equal(t, []string{"src", "A", "B", "C", "D", "[devbox] A"}, pick(rexOrder, "C", ""), "Rex order ignores the history")
+
+	pick(recent, "C", "A")
+	assert.Equal(t, []string{"src", "A", "C", "B", "D", "[devbox] A"}, pick(recent, "A", ""))
+	assert.Equal(t, []state.Visit{localVisit("a"), localVisit("c"), localVisit("b")}, historyOf(t, "id:client:mac"))
+
+	// C before B is against Rex order, so this needs every visit, not only
+	// the newest two.
+	pick(recent, "A", "D")
+	assert.Equal(t, []string{"src", "D", "A", "C", "B", "[devbox] A"}, pick(recent, "D", ""))
 }
 
 func assertHistoryResult(t *testing.T, got pickerpkg.ReloadResult) {
