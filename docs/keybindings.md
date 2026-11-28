@@ -59,6 +59,12 @@ The footer names the current order.
 | `recent` | The sessions the picker last switched this app to, newest first, after the session the picker is in when you opened it with a key or the palette. The rest follow in `rex order`. See [Session history](rex-app.md#session-history). |
 | `agent` | Sessions by status: blocked, done, working, idle, then sessions with no status. Hosts' sessions mix with this machine's. |
 
+In every order, a linked worktree's session stays below its parent session
+when that session is open.
+The family takes the place of its highest member. In `recent`, that is its
+most recently visited session. So a visit to a worktree also moves its parent
+up.
+
 The order goes back to the configured one each time the picker opens. See
 [Picker configuration](config/picker.md) to change it.
 
