@@ -53,7 +53,7 @@ test ! -e "$binary"
 printf 'previous executable\n' > "$binary"
 chmod 755 "$binary"
 cp "$binary" "$fixture/old-binary"
-printf '%s\n' '-- custom action configuration' "rex.bind('ctrl+a>s', 'sesh_picker')" > "$module"
+printf '%s\n' '-- Custom bindings for a rex.action supplied by the module' "rex.bind('ctrl+a>s', 'sesh_picker')" > "$module"
 cat >> "$module" <<'LUA'
 local shortcut = "ctrl+a>p"
 rex.bind(
@@ -69,7 +69,7 @@ test -x "$binary"
 cmp "$module" "$fixture/original-module"
 cmp "$REX_CONFIG" "$fixture/original-init"
 
-unset REX_FIXTURE_RESULT
+export REX_FIXTURE_RESULT=missing
 # Test a successful migration and an identical second install.
 printf 'require("other")\n' > "$REX_CONFIG"
 touch "$config/other.lua"
@@ -78,7 +78,8 @@ test ! -e "$XDG_CONFIG_HOME/rex"
 cmp bin/rex-sesh "$HOME/.local/bin/rex-sesh"
 grep -Fx "rex.bind('ctrl+a>s', 'sesh_picker')" "$module"
 cp "$module" "$fixture/installed-module"
-cp "$REX_CONFIG" "$fixture/installed-init"
+printf 'require("other")\n\nrequire("sesh")\n' > "$fixture/installed-init"
+cmp "$REX_CONFIG" "$fixture/installed-init"
 backups=("$module".backup.*)
 cmp "$fixture/original-module" "${backups[0]}"
 update
@@ -88,6 +89,7 @@ after=("$module".backup.*)
 test "${#backups[@]}" -eq "${#after[@]}"
 rex config check "$REX_CONFIG"
 tail -n "$(wc -l < "$fixture/original-module")" "$module" | cmp - "$fixture/original-module"
+unset REX_FIXTURE_RESULT
 for statement in 'local sesh = require("sesh")' 'pcall(require, "sesh")'; do
     printf '%s\n' "$statement" > "$REX_CONFIG"
     cp "$REX_CONFIG" "$fixture/expected"
@@ -126,6 +128,17 @@ cmp "$REX_CONFIG" "$fixture/expected"
 cmp "$module" "$fixture/installed-module"
 
 if ! "$stub"; then
+    cp "$module" "$fixture/before-override"
+    cat >> "$module" <<'LUA'
+local r = rex
+r.action{ name = "sesh_picker", title = "Existing picker", run = function() end }
+LUA
+    cp "$module" "$fixture/with-override"
+    printf 'require("sesh")\n' > "$REX_CONFIG"
+    if update; then exit 1; fi
+    cmp "$module" "$fixture/with-override"
+    cp "$fixture/before-override" "$module"
+
     # A syntactically valid candidate can still skip the appended import.
     printf 'if true then return end\n' > "$REX_CONFIG"
     cp "$REX_CONFIG" "$fixture/expected"

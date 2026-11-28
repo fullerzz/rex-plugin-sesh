@@ -50,13 +50,14 @@ if ! cmp -s bin/rex-sesh "$binary" || [[ ! -x "$binary" ]]; then
     restore_binary=true
 fi
 "$binary" lua > "$work/sesh.lua"
+bindings_line=$(awk '/^-- User bindings$/ { print NR; exit }' "$work/sesh.lua")
 if [[ -f "$module" ]]; then
     # The generator ends its action definitions before user bindings. Keep the
     # entire suffix, including multiline calls, arguments, and helper variables.
     awk '
         NR == 1 { generated = /^-- rex-sesh: a Sesh-style session picker for Rex\.$/ }
         suffix == 1 && /^-- User bindings$/ { suffix = 2; next }
-        !generated && /rex[.]action|^[[:space:]]*local[[:space:]]+bin[[:space:]]*=/ { ambiguous = 1 }
+        !generated && /^[[:space:]]*local[[:space:]]+bin[[:space:]]*=/ { ambiguous = 1 }
         !generated || suffix { print; next }
         /^  name = "sesh_last",$/ { last_action = 1 }
         last_action && /^}$/ { suffix = 1; next }
@@ -88,9 +89,10 @@ fi
 # Ask Rex which actions the init actually loaded. This also handles indirect
 # imports and pcall(require, "sesh") without parsing user Lua as shell text.
 loaded_actions() {
-    rex config check --json "$candidate" | jq -er '
+    rex config check --json "$candidate" | jq -er --argjson boundary "$bindings_line" '
         [.actions[]? | select(.name == "sesh_picker" or .name == "sesh_last")]
-        | if any(.source // "" | startswith("sesh.lua:") | not) then "foreign"
+        | if any(.source // "" | test("^sesh[.]lua:[1-9][0-9]*$") | not) then "foreign"
+          elif any(.source | split(":")[1] | tonumber >= $boundary) then "overridden"
           elif (map(.name) | index("sesh_picker") and index("sesh_last")) then "installed"
           else "missing" end'
 }
