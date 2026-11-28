@@ -5,19 +5,20 @@ binary="$HOME/.local/bin/rex-sesh"
 init="${REX_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/rex/init.lua}"
 config=$(dirname "$init")
 module="$config/sesh.lua"
-mkdir -p "$(dirname "$binary")" "$config"
 if [[ "$init" -ef "$module" || "$(basename "$init")" == sesh.lua ]]; then
     echo "Rex's init file and picker module must be different files: $init" >&2
     exit 1
 fi
 
 command -v jq >/dev/null || { echo "just update requires jq" >&2; exit 1; }
+mkdir -p "$(dirname "$binary")" "$config"
 work=$(mktemp -d "$config/.rex-sesh-update.XXXXXX")
 binary_work=''
 restore_binary=false
 restore_module=false
 backup=''
 candidate=''
+init_stage=''
 cleanup() {
     if "$restore_binary"; then
         if [[ -e "$binary_work/previous" || -L "$binary_work/previous" ]]; then
@@ -34,6 +35,7 @@ cleanup() {
             rm -f "$module"
         fi
     fi
+    if [[ -n "$init_stage" ]]; then rm -f "$init_stage"; fi
     if [[ -n "$candidate" ]]; then rm -f "$candidate"; fi
     rm -rf "$work"
 }
@@ -54,11 +56,12 @@ if [[ -f "$module" ]]; then
     awk '
         NR == 1 { generated = /^-- rex-sesh: a Sesh-style session picker for Rex\.$/ }
         suffix == 1 && /^-- User bindings$/ { suffix = 2; next }
+        !generated && /rex[.]action|^[[:space:]]*local[[:space:]]+bin[[:space:]]*=/ { ambiguous = 1 }
         !generated || suffix { print; next }
         /^  name = "sesh_last",$/ { last_action = 1 }
         last_action && /^}$/ { suffix = 1; next }
         /rex[.]bind[[:space:]]*[(]/ { ambiguous = 1 }
-        END { if (generated && (!suffix || ambiguous)) exit 1 }
+        END { if (ambiguous || (generated && !suffix)) exit 1 }
     ' "$module" > "$work/bindings" || {
         echo "Cannot safely separate actions from bindings in $module. Original kept." >&2
         exit 1
@@ -84,13 +87,29 @@ if [[ -f "$init" ]]; then
 fi
 # Ask Rex which actions the init actually loaded. This also handles indirect
 # imports and pcall(require, "sesh") without parsing user Lua as shell text.
-rex config check --json "$candidate" > "$work/config.json"
-if ! jq -e '[.actions[]?.name] | index("sesh_picker") and index("sesh_last")' "$work/config.json" >/dev/null; then
+loaded_actions() {
+    rex config check --json "$candidate" | jq -er '
+        [.actions[]? | select(.name == "sesh_picker" or .name == "sesh_last")]
+        | if any(.source // "" | startswith("sesh.lua:") | not) then "foreign"
+          elif (map(.name) | index("sesh_picker") and index("sesh_last")) then "installed"
+          else "missing" end'
+}
+loaded=$(loaded_actions)
+if [[ "$loaded" == missing ]]; then
     printf '\nrequire("sesh")\n' >> "$candidate"
+    loaded=$(loaded_actions)
 fi
-rex config check "$candidate"
+if [[ "$loaded" != installed ]]; then
+    echo "Expected both sesh actions from $module. Check which module $init loads." >&2
+    exit 1
+fi
 if ! cmp -s "$candidate" "$init"; then
-    cat "$candidate" > "$init"
+    target="$init"
+    if [[ -L "$init" ]]; then target=$(realpath "$init"); fi
+    init_stage=$(mktemp "$(dirname "$target")/.rex-sesh-commit.XXXXXX")
+    if [[ -e "$target" ]]; then cp -p "$target" "$init_stage"; fi
+    cat "$candidate" > "$init_stage"
+    mv -f "$init_stage" "$target"
 fi
 restore_module=false
 restore_binary=false

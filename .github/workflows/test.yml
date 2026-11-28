@@ -36,6 +36,9 @@ jobs:
       - name: Build
         run: just build
 
+      - name: Test local installer with a Rex fixture
+        run: bash .github/scripts/test-update-local.sh --stub
+
       - name: CLI smoke test
         run: |
           ./bin/rex-sesh --version
