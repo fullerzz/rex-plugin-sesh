@@ -137,6 +137,25 @@ func TestLastAsksReachableHostsInParallel(t *testing.T) {
 	assert.Len(t, callsMatching(t, log, "-S south do -"), 1)
 }
 
+// A captured history that another switch has made stale must not send the
+// search to a host the current history never reaches.
+func TestLastSearchesCurrentHistoryNotAStaleCapture(t *testing.T) {
+	useHistoryDir(t)
+	log := filepath.Join(t.TempDir(), "rex.log")
+	t.Setenv("FAKE_REX_LOG", log)
+	t.Setenv("FAKE_REX_SESSIONS", `{"sessions":[{"session_id":"a"},{"session_id":"b"}]}`)
+	useFakeRex(t, strings.Replace(fakeRexLabelled, "case \"$*\" in\n", "case \"$*\" in\n  *\"-S away \"*) exit 1 ;;\n", 1))
+	key := "id:client:mac"
+	recordSwitches(t, key, [2]state.Visit{{Host: "away", SessionID: "x"}, localVisit("a")})
+	captured, err := os.ReadFile(state.HistoryPath(stateDir()))
+	require.NoError(t, err)
+	recordSwitches(t, key, [2]state.Visit{localVisit("a"), localVisit("b")})
+	a := &App{In: bytes.NewReader(captured)}
+	require.NoError(t, a.Run(t.Context(), []string{"last", "--opener", "client:mac", "--opener-session", "a", "--opener-history-stdin"}))
+	assert.Equal(t, []string{"--autostart=false -C client:mac do session.select session_id=a"}, selectCalls(t, log))
+	assert.Empty(t, callsMatching(t, log, "-S away"))
+}
+
 // A host is asked before the switch lock is taken, so a slow host holds up
 // no other switch for the same app.
 func TestLastAsksHostsBeforeTakingTheSwitchLock(t *testing.T) {

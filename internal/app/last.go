@@ -17,9 +17,6 @@ import (
 
 // last switches directly to the previous open session of the selected app.
 func (a *App) last(ctx context.Context, args []string) error {
-	// Stops host listings the search no longer needs once the switch is done.
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	fs := flag.NewFlagSet("last", flag.ContinueOnError)
 	fs.SetOutput(a.Err)
 	var target switchTarget
@@ -81,34 +78,39 @@ func (a *App) last(ctx context.Context, args []string) error {
 	}
 	target.app, target.client = app, app.ID
 	key := historyKey(app)
-	// Ask the hosts the search can reach in the captured history before
-	// taking the lock, so a host that does not answer holds up no other
-	// switch for this app. The search under the lock reuses their answers.
 	judge := newVisitJudge(src.rows, hosts)
-	judge.ask(ctx, before.Visits(key), lastOrigin(target, openerVisit))
-	_, _ = previousVisit(before.Visits(key), lastOrigin(target, openerVisit), judge.stateOf(ctx))
-	// Serialize lookup, selection and recording with other switches for this app.
-	unlock, err := state.LockSwitches(stateDir(), key, switchLockTimeout)
+	// Stop the host listings the search did not need, and wait for them, so
+	// no rex child outlives this command.
+	ctx, cancel := context.WithCancel(ctx)
+	defer func() {
+		cancel()
+		judge.wait()
+	}()
+	// search finds the previous session in h. The opener's session is the
+	// origin only while h is the history captured with it.
+	search := func(h state.History) (origin, previous state.Visit, status visitState) {
+		if h.Revision(key) == before.Revision(key) {
+			origin = lastOrigin(target, openerVisit)
+		}
+		// With no reliable opener, previousVisit takes the newest recorded
+		// visit as current and RecordSwitch retains it behind the destination.
+		judge.ask(ctx, h.Visits(key), origin)
+		previous, status = previousVisit(h.Visits(key), origin, judge.stateOf(ctx))
+		return origin, previous, status
+	}
+	// Serialize lookup, selection and recording with other switches for this
+	// app. Hosts are asked before the lock, so a host that does not answer
+	// holds up no other switch.
+	h, unlock, err := lockSettledHistory(key, search)
 	if err != nil {
-		return fmt.Errorf("lock session history: %w", err)
+		return err
 	}
 	defer func() {
 		if err := unlock(); err != nil {
 			a.warnf("could not release the history lock: %v", err)
 		}
 	}()
-	h, err := state.LoadHistory(stateDir())
-	if err != nil {
-		return fmt.Errorf("read session history: %w", err)
-	}
-	var origin state.Visit
-	if h.Revision(key) == before.Revision(key) {
-		origin = lastOrigin(target, openerVisit)
-	}
-	// With no reliable opener, previousVisit takes the newest recorded
-	// visit as current and RecordSwitch retains it behind the destination.
-	judge.ask(ctx, h.Visits(key), origin)
-	previous, status := previousVisit(h.Visits(key), origin, judge.stateOf(ctx))
+	origin, previous, status := search(h)
 	switch status {
 	case visitUnknown:
 		return fmt.Errorf("previous session unavailable: host %q did not list its sessions", previous.Host)
@@ -135,6 +137,39 @@ func (a *App) last(ctx context.Context, args []string) error {
 	}
 	a.recordSwitch(key, origin, previous, h.Revision(key))
 	return nil
+}
+
+// lockRounds bounds how often lockSettledHistory searches again after
+// another switch for the app changed the history.
+const lockRounds = 3
+
+// lockSettledHistory searches the app's history on disk, which asks the
+// hosts that search reaches, then takes the switch lock and reads the history
+// again. If another switch was recorded in between, it releases the lock and
+// repeats, so a search under the lock reuses every host answer it needs. After
+// lockRounds rounds the search under the lock may still ask a host.
+func lockSettledHistory(key string, search func(state.History) (state.Visit, state.Visit, visitState)) (state.History, func() error, error) {
+	for round := 1; ; round++ {
+		seen, err := state.LoadHistory(stateDir())
+		if err != nil {
+			return state.History{}, nil, fmt.Errorf("read session history: %w", err)
+		}
+		search(seen)
+		unlock, err := state.LockSwitches(stateDir(), key, switchLockTimeout)
+		if err != nil {
+			return state.History{}, nil, fmt.Errorf("lock session history: %w", err)
+		}
+		h, err := state.LoadHistory(stateDir())
+		if err != nil {
+			return state.History{}, nil, errors.Join(fmt.Errorf("read session history: %w", err), unlock())
+		}
+		if h.Revision(key) == seen.Revision(key) || round == lockRounds {
+			return h, unlock, nil
+		}
+		if err := unlock(); err != nil {
+			return state.History{}, nil, fmt.Errorf("release session history lock: %w", err)
+		}
+	}
 }
 
 // lastOrigin is the session the switch leaves: the opener's session when the
@@ -212,6 +247,13 @@ func (j *visitJudge) answer(ctx context.Context, host string) *hostAnswer {
 		}
 	}()
 	return a
+}
+
+// wait returns once every host listing has finished.
+func (j *visitJudge) wait() {
+	for _, a := range j.byHost {
+		<-a.done
+	}
 }
 
 // stateOf judges visits for previousVisit, starting with ctx any host
