@@ -116,6 +116,27 @@ func TestLastSkipsVisitsAHostNoLongerListsAndAsksItOnce(t *testing.T) {
 	assert.Len(t, callsMatching(t, log, "-S devbox do -"), 1)
 }
 
+// The hosts the search can reach are asked at once, so slow hosts with
+// closed visits cost one wait rather than one each. Each fake host answers
+// only after the other has been asked, which asking in turn cannot satisfy.
+func TestLastAsksReachableHostsInParallel(t *testing.T) {
+	useHistoryDir(t)
+	log := filepath.Join(t.TempDir(), "rex.log")
+	t.Setenv("FAKE_REX_LOG", log)
+	waitFor := func(self, other string) string {
+		return `  *"-S ` + self + ` do -"*) until grep -q -- "-S ` + other + ` do -" "$FAKE_REX_LOG"; do sleep 0.01; done; printf '%s' '{"sessions":[]}' ;;` + "\n"
+	}
+	script := strings.Replace(fakeRexHosts, "case \"$*\" in\n", "case \"$*\" in\n"+waitFor("north", "south")+waitFor("south", "north"), 1)
+	useFakeRex(t, strings.Replace(script, `{"session_id":"session:1","label":"api"}`, `{"session_id":"session:1","label":"api"},{"session_id":"session:2","label":"web"}`, 1))
+	key := "id:client:app"
+	north, south := state.Visit{Host: "north", SessionID: "gone"}, state.Visit{Host: "south", SessionID: "gone"}
+	recordSwitches(t, key, [2]state.Visit{localVisit("session:2"), south}, [2]state.Visit{south, north}, [2]state.Visit{north, localVisit("session:1")})
+	require.NoError(t, (&App{}).Run(t.Context(), []string{"last", "--client", "client:app"}))
+	assert.Equal(t, []string{"--autostart=false -C client:app do session.select session_id=session:2"}, selectCalls(t, log))
+	assert.Len(t, callsMatching(t, log, "-S north do -"), 1)
+	assert.Len(t, callsMatching(t, log, "-S south do -"), 1)
+}
+
 // A host is asked before the switch lock is taken, so a slow host holds up
 // no other switch for the same app.
 func TestLastAsksHostsBeforeTakingTheSwitchLock(t *testing.T) {

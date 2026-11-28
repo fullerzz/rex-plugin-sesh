@@ -17,6 +17,9 @@ import (
 
 // last switches directly to the previous open session of the selected app.
 func (a *App) last(ctx context.Context, args []string) error {
+	// Stops host listings the search no longer needs once the switch is done.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	fs := flag.NewFlagSet("last", flag.ContinueOnError)
 	fs.SetOutput(a.Err)
 	var target switchTarget
@@ -62,7 +65,7 @@ func (a *App) last(ctx context.Context, args []string) error {
 		}
 	}
 	// Only this machine is listed up front. A host is asked for its sessions
-	// only when the history search reaches a visit on it, so a host that is
+	// only when the history search can reach a visit on it, so a host that is
 	// away cannot delay a switch between this machine's sessions.
 	local, hosts := a.rexClients()
 	src := sessionSource(os.Getenv("REX_BLOCK"), local, nil)
@@ -78,11 +81,12 @@ func (a *App) last(ctx context.Context, args []string) error {
 	}
 	target.app, target.client = app, app.ID
 	key := historyKey(app)
-	// Ask the hosts the search reaches in the captured history before taking
-	// the lock, so a host that does not answer holds up no other switch for
-	// this app. The search under the lock reuses their answers.
-	stateOf := lazyVisitStates(ctx, src.rows, hosts)
-	_, _ = previousVisit(before.Visits(key), lastOrigin(target, openerVisit), stateOf)
+	// Ask the hosts the search can reach in the captured history before
+	// taking the lock, so a host that does not answer holds up no other
+	// switch for this app. The search under the lock reuses their answers.
+	judge := newVisitJudge(src.rows, hosts)
+	judge.ask(ctx, before.Visits(key), lastOrigin(target, openerVisit))
+	_, _ = previousVisit(before.Visits(key), lastOrigin(target, openerVisit), judge.stateOf(ctx))
 	// Serialize lookup, selection and recording with other switches for this app.
 	unlock, err := state.LockSwitches(stateDir(), key, switchLockTimeout)
 	if err != nil {
@@ -103,7 +107,8 @@ func (a *App) last(ctx context.Context, args []string) error {
 	}
 	// With no reliable opener, previousVisit takes the newest recorded
 	// visit as current and RecordSwitch retains it behind the destination.
-	previous, status := previousVisit(h.Visits(key), origin, stateOf)
+	judge.ask(ctx, h.Visits(key), origin)
+	previous, status := previousVisit(h.Visits(key), origin, judge.stateOf(ctx))
 	switch status {
 	case visitUnknown:
 		return fmt.Errorf("previous session unavailable: host %q did not list its sessions", previous.Host)
@@ -142,42 +147,90 @@ func lastOrigin(target switchTarget, opener state.Visit) state.Visit {
 	return state.Visit{SessionID: target.shownSessionID()}
 }
 
-// lazyVisitStates judges a visit on this machine against local, the sessions
-// listed here. The first visit on a host lists that host's sessions, bounded
-// by sources.HostTimeout, and later visits on it reuse that answer. A host
-// that does not answer, or no hosts at all, leaves its visits unknown.
-func lazyVisitStates(ctx context.Context, local []model.Session, hosts sources.RexHosts) func(state.Visit) visitState {
-	localState := visitStates(local, nil)
-	byHost := make(map[string]func(state.Visit) visitState)
-	return func(v state.Visit) visitState {
-		if v.Host == "" || hosts == nil {
-			return localState(v)
+// visitJudge judges visits for last. A visit on this machine is judged
+// against the sessions listed here. Each host is listed at most once, in the
+// background and bounded by sources.HostTimeout. Judging a visit on a host
+// waits for that host's answer. A host that does not answer, or no hosts at
+// all, leaves its visits unknown.
+type visitJudge struct {
+	local  func(state.Visit) visitState
+	hosts  sources.RexHosts
+	byHost map[string]*hostAnswer
+}
+
+type hostAnswer struct {
+	done chan struct{}
+	open map[string]bool
+	err  error
+}
+
+func newVisitJudge(local []model.Session, hosts sources.RexHosts) *visitJudge {
+	return &visitJudge{local: visitStates(local, nil), hosts: hosts, byHost: make(map[string]*hostAnswer)}
+}
+
+// ask starts listing every host that previousVisit can reach in visits: each
+// host with a visit newer than the first open visit on this machine other
+// than current. The hosts answer in parallel, so several slow hosts cost one
+// wait rather than one each.
+func (j *visitJudge) ask(ctx context.Context, visits []state.Visit, current state.Visit) {
+	if j.hosts == nil {
+		return
+	}
+	if current.SessionID == "" && len(visits) > 0 {
+		current = visits[0]
+	}
+	for _, v := range visits {
+		switch {
+		case v == current:
+		case v.Host != "":
+			j.answer(ctx, v.Host)
+		case j.local(v) == visitOpen:
+			return
 		}
-		judge, ok := byHost[v.Host]
-		if !ok {
-			judge = hostVisitStates(ctx, hosts.Host(v.Host))
-			byHost[v.Host] = judge
-		}
-		return judge(v)
 	}
 }
 
-func hostVisitStates(ctx context.Context, host sources.SessionLister) func(state.Visit) visitState {
-	ctx, cancel := context.WithTimeout(ctx, sources.HostTimeout)
-	defer cancel()
-	sessions, err := host.Sessions(ctx, "")
-	if err != nil {
-		return func(state.Visit) visitState { return visitUnknown }
+func (j *visitJudge) answer(ctx context.Context, host string) *hostAnswer {
+	if a, ok := j.byHost[host]; ok {
+		return a
 	}
-	open := make(map[string]bool, len(sessions))
-	for _, s := range sessions {
-		open[s.ID] = true
-	}
-	return func(v state.Visit) visitState {
-		if open[v.SessionID] {
-			return visitOpen
+	a := &hostAnswer{done: make(chan struct{})}
+	j.byHost[host] = a
+	lister := j.hosts.Host(host)
+	go func() {
+		defer close(a.done)
+		ctx, cancel := context.WithTimeout(ctx, sources.HostTimeout)
+		defer cancel()
+		sessions, err := lister.Sessions(ctx, "")
+		if err != nil {
+			a.err = err
+			return
 		}
-		return visitClosed
+		a.open = make(map[string]bool, len(sessions))
+		for _, s := range sessions {
+			a.open[s.ID] = true
+		}
+	}()
+	return a
+}
+
+// stateOf judges visits for previousVisit, starting with ctx any host
+// listing ask did not.
+func (j *visitJudge) stateOf(ctx context.Context) func(state.Visit) visitState {
+	return func(v state.Visit) visitState {
+		if v.Host == "" || j.hosts == nil {
+			return j.local(v)
+		}
+		a := j.answer(ctx, v.Host)
+		<-a.done
+		switch {
+		case a.err != nil:
+			return visitUnknown
+		case a.open[v.SessionID]:
+			return visitOpen
+		default:
+			return visitClosed
+		}
 	}
 }
 
