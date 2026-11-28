@@ -62,9 +62,10 @@ The footer names the current order.
 
 In every order, a linked worktree's session stays below its parent session
 when that session is open.
-The family takes the place of its highest member. In `recent`, that is its
-most recently visited session. So a visit to a worktree also moves its parent
-up.
+The family takes the place of its highest member. In `recent`, that is the
+session the picker is in, if it belongs to the family. Otherwise it is the
+family's most recently visited session. So a visit to a worktree also moves
+its parent up.
 
 The order goes back to the configured one each time the picker opens. See
 [Picker configuration](config/picker.md) to change it.

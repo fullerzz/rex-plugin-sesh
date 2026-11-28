@@ -565,12 +565,20 @@ func TestRecentPickerOrdersSessionsByVisit(t *testing.T) {
 	pick(recent, "A", "B")
 	pick(recent, "B", "A")
 	pick(recent, "A", "C")
+	// The next picker opens in C, which puts C first even without a record,
+	// so check that this switch was recorded.
+	require.Equal(t, []state.Visit{localVisit("c"), localVisit("a"), localVisit("b")}, historyOf(t, "id:client:mac"))
 	assert.Equal(t, []string{"src", "C", "A", "B", "D", "[devbox] A"}, pick(recent, "C", ""))
 	assert.Equal(t, []string{"src", "A", "B", "C", "D", "[devbox] A"}, pick(rexOrder, "C", ""), "Rex order ignores the history")
 
 	pick(recent, "C", "A")
 	assert.Equal(t, []string{"src", "A", "C", "B", "D", "[devbox] A"}, pick(recent, "A", ""))
 	assert.Equal(t, []state.Visit{localVisit("a"), localVisit("c"), localVisit("b")}, historyOf(t, "id:client:mac"))
+
+	// C before B is against Rex order, so this needs every visit, not only
+	// the newest two.
+	pick(recent, "A", "D")
+	assert.Equal(t, []string{"src", "D", "A", "C", "B", "[devbox] A"}, pick(recent, "D", ""))
 }
 
 func assertHistoryResult(t *testing.T, got pickerpkg.ReloadResult) {
