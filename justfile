@@ -43,6 +43,14 @@ build:
     mkdir -p bin
     go build -ldflags "-X github.com/fullerzz/rex-plugin-sesh/internal/app.Version=$(git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || printf 'dev')" -o bin/rex-sesh ./cmd/rex-sesh
 
+# Build and install the local picker and its Rex config module
+update: build
+    bash .github/scripts/update-local.sh
+
+# Exercise local installation and rollback with the Rex CLI when available
+test-update: build
+    bash .github/scripts/test-update-local.sh
+
 # Install rex-sesh on each SSH destination (such as user@hostname, not a Rex
 # host label), built for its OS and CPU: at ~/.local/bin/rex-sesh on Linux and
 # macOS, or at %LOCALAPPDATA%\Programs\rex-sesh\rex-sesh.exe on Windows
@@ -234,5 +242,5 @@ release $tag:
     git push --atomic origin HEAD "refs/tags/$tag"
 
 # Run all checks for code changes
-check: lint fmt-check test test-release-ref
+check: lint fmt-check test test-release-ref test-update
     @echo "{{ BOLD + GREEN + BG_BLACK }} All checks passed!{{ NORMAL }}"

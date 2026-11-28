@@ -28,6 +28,7 @@ just build
 | --- | --- |
 | Go | Building and testing. `go.mod` sets the minimum Go version; the pin in `mise.toml` can be newer. |
 | `golangci-lint` | `just lint`, `just fmt`, and `just fmt-check`. |
+| `jq` | Reading Rex action metadata during local installation. |
 | `gotestsum` | `just test`. |
 | `just` | The repository recipes. Run `just` to list them. |
 | `fzf`, `bat`, `eza` | The `--fzf` picker and the directory and README previews. |
@@ -48,11 +49,13 @@ Run `just` to list every recipe. These are the ones for day-to-day work:
 | `just clean` | Deletes `bin/rex-sesh` and the host builds in `bin/`. |
 | `just run` | Runs `./cmd/rex-sesh` with `go run`. |
 | `just settings-demo [CONFIG]` | Opens the settings editor on a disposable copy of `testdata/rex-sesh.toml`, or on the config path you pass. |
+| `just update` | Installs the checkout locally and updates the active Rex configuration. |
+| `just test-update` | Exercises installation and rollback in a temporary home. |
 | `just install-host DESTINATION...` | Builds rex-sesh for each SSH destination's OS and CPU and installs it there. |
 | `just lint` | Runs `golangci-lint`. |
 | `just fmt` / `just fmt-check` | Formats the code, or checks the formatting without changing files. |
 | `just test` | Runs the race-enabled tests through `gotestsum`. |
-| `just check` | Runs `lint`, `fmt-check`, and `test`. |
+| `just check` | Runs lint, formatting checks, race tests, release tooling tests, and installer tests. |
 | `just bench [COUNT]` / `just bench-compare BASE CANDIDATE` | Runs the [benchmarks](benchmarks.md) and compares two saved runs. |
 | `just build-docs` / `just serve-docs` | Builds the docs site strictly, or previews it locally. |
 | `just test-docs-versions` / `just build-docs-versions` | Tests the versioned docs builder, or builds every docs version. |

@@ -63,17 +63,17 @@ local function picker(ctx, focus)
   -- says it is missing; Rex keeps a failed command's output on screen. The
   -- picker finds its own session from REX_BLOCK.
   local start = {{ lua .Start }}
-  local argv = { "/bin/sh", "-c", start, bin, "picker" }
+  local remote = ctx.server and ctx.server ~= ""
+  local argv = { "/bin/sh", "-c", start, remote and "" or bin, "picker" }
   local shell
-  local opener = true
   -- Windows has no /bin/sh, so run bin itself on this machine. On another
   -- host, an encoded PowerShell script runs the host's own rex-sesh.exe from
   -- %LOCALAPPDATA%\Programs\rex-sesh or PATH, without the client ID, which
   -- belongs to this machine's server.
   if session_os(ctx) == "windows" then
     shell = "none"
-    if ctx.server and ctx.server ~= "" then
-      argv, opener = {{ luaList .WindowsStart }}, false
+    if remote then
+      argv = {{ luaList .WindowsStart }}
     else
       argv = { bin, "picker" }
     end
@@ -81,7 +81,7 @@ local function picker(ctx, focus)
   -- From a key or the palette, ctx.client_id is the app that opened the
   -- picker: the app to switch, which shows the picker's session. From the
   -- CLI it is the rex command itself, so the picker finds the app instead.
-  if opener and ctx.client_id and (ctx.origin == "key" or ctx.origin == "palette") then
+  if not remote and ctx.client_id and (ctx.origin == "key" or ctx.origin == "palette") then
     argv[#argv + 1] = "--opener"
     argv[#argv + 1] = ctx.client_id
   end
@@ -152,6 +152,7 @@ rex.action{
     return true
   end,
 }
+-- User bindings
 {{ if .LastKey }}
 rex.bind({{ lua .LastKey }}, "sesh_last")
 {{- end }}

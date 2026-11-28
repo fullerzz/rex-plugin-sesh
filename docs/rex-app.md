@@ -159,9 +159,9 @@ printf '%s\n' "Sesh cannot start: rex-sesh is not installed on this machine." \
 exit 127
 ```
 
-1. If `bin` exists on the machine, the script runs it with the action's
+1. For a local session, if `bin` exists, the script runs it with the action's
    arguments.
-2. Otherwise it runs `~/.local/bin/rex-sesh`, or `rex-sesh` on `PATH`. It
+2. For a remote session, or when the local binary is missing, it runs `~/.local/bin/rex-sesh`, or `rex-sesh` on `PATH`. It
    leaves out `--opener`, because the app's client ID belongs to this
    machine's server.
 3. If neither exists, the layer shows:
