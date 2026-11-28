@@ -547,13 +547,17 @@ func TestRecentPickerOrdersSessionsByVisit(t *testing.T) {
 			row = "\t" + row + "\t"
 		}
 		useFakeFZF(t, row)
+		// A picker that never ran fzf must not report the previous rows.
+		require.NoError(t, os.RemoveAll(input))
 		require.NoError(t, (&App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}).Run(t.Context(), []string{"picker", "--fzf", "--opener", "client:mac", "--config", cfgPath}))
 		//nolint:gosec // input is in this test's temporary directory.
 		data, err := os.ReadFile(input)
 		require.NoError(t, err)
 		var labels []string
 		for line := range strings.Lines(string(data)) {
-			labels = append(labels, strings.Split(line, "\t")[3])
+			fields := strings.Split(line, "\t")
+			require.GreaterOrEqual(t, len(fields), 4, line)
+			labels = append(labels, fields[3])
 		}
 		return labels
 	}

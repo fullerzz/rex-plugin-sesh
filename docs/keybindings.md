@@ -50,7 +50,8 @@ message. Press ++enter++ to try again. See
 
 ### Session order
 
-++ctrl+r++ changes the order of the Rex sessions. Directories stay after them.
+++ctrl+r++ changes the order of the Rex sessions. Directories stay where
+[`list.source_order`](config.md#sources) puts them.
 The footer names the current order.
 
 | Order | Effect |
