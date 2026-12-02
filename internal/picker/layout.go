@@ -240,7 +240,7 @@ func (m teaModel) listBox(width int) bloom.Child {
 		style = closingPanel()
 	}
 	box := bloom.Box(style.PaddingLeft(1), m.listBody(width-panelInset)).
-		Edge(bloom.Top, bloom.Start, edgeText(sectionStyle.Render("SESSIONS"))).
+		Edge(bloom.Top, bloom.Start, edgeText(sectionStyle.Render("SESSIONS")+countStyle.Render(" ["+m.localOnlyKey()+" local]"))).
 		Edge(bloom.Right, bloom.Stretch, listScrollbar{bar: m.listScrollbar(), border: style})
 	if n := len(m.list.Filtered); n > 0 {
 		box = box.Edge(bloom.Top, bloom.End, edgeText(countStyle.Render(fmt.Sprintf("%d/%d", m.list.Selected+1, n))))

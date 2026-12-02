@@ -915,6 +915,9 @@ func (m teaModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.filter("")
 		m, previewCmd := m.refreshPreview()
 		return m, tea.Batch(focusCmd, previewCmd)
+	case m.localOnlyKey():
+		m.list.LocalOnly = !m.list.LocalOnly
+		return m.resetFilteredSelection()
 	case "ctrl+r":
 		return m.toggleWorkspaceSort()
 	case "ctrl+x":
@@ -1024,6 +1027,17 @@ func (m teaModel) toggleWorkspaceSort() (teaModel, tea.Cmd) {
 		m.workspaceSort = workspaceSortWorkspace
 	}
 	m.resortWorkspaces()
+	return m.resetFilteredSelection()
+}
+
+func (m teaModel) localOnlyKey() string {
+	if m.cyclePreviewModeKey == "ctrl+l" {
+		return "f3"
+	}
+	return "ctrl+l"
+}
+
+func (m teaModel) resetFilteredSelection() (teaModel, tea.Cmd) {
 	m.list.Selected = 0
 	m.list.Filter(m.list.Query)
 	m.smearActive = false
@@ -1302,6 +1316,9 @@ func (m teaModel) contentWidth() int {
 // countText is how many workspaces there are, and how many match while the
 // filter has text.
 func (m teaModel) countText() string {
+	if m.list.LocalOnly {
+		return fmt.Sprintf("%d/%d sessions · local only", len(m.list.Filtered), len(m.list.All))
+	}
 	if m.list.Query != "" {
 		return fmt.Sprintf("%d/%d sessions", len(m.list.Filtered), len(m.list.All))
 	}

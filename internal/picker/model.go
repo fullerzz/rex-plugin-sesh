@@ -12,6 +12,7 @@ type Model struct {
 	All                       []model.Session
 	Filtered                  []model.Session
 	Query                     string
+	LocalOnly                 bool
 	Selected                  int
 	SeparatorAware            bool
 	DisableHomePrioritization bool
@@ -31,6 +32,9 @@ func (m *Model) Filter(q string) {
 	var pathMatches []model.Session
 	homeQuery := strings.EqualFold(q, "home")
 	for _, s := range m.All {
+		if m.LocalOnly && s.Machine != "" {
+			continue
+		}
 		nameMatch := Match(s.Name, q, m.SeparatorAware)
 		if s.Machine != "" {
 			// The raw "machine name" form lets "buntu26 api" match "[buntu26] api".

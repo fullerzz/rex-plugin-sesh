@@ -22,6 +22,7 @@ settings key. Run `rex-sesh config edit` to open the settings editor instead.
 | ++up++ / ++ctrl+p++ / ++ctrl+k++ | Move up in the list. Above the first row, return to the filter. In the filter, ++ctrl+k++ keeps its text-editing behavior. |
 | ++right++ | Return from the list to the filter. In the filter, move the text cursor. |
 | ++ctrl+u++ | Clear the filter and focus it. |
+| ++ctrl+l++ | Show only this machine’s sessions and workspaces. Press again to include other hosts. Your search stays in place. If `keys.cycle_preview_mode` uses ++ctrl+l++, use ++f3++ instead. |
 | ++ctrl+v++ | Paste into the filter. |
 | ++ctrl+r++ | Cycle the order of the Rex sessions: `rex order`, `recent`, `agent`. |
 | ++ctrl+o++ | Switch between the command preview and the pane preview. This is the default of [`keys.cycle_preview_mode`](config/picker.md), which changes or turns off the key. |
