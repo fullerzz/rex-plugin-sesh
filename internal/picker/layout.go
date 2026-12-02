@@ -40,9 +40,10 @@ type pointerInput struct {
 type nodeID string
 
 const (
-	inputID   nodeID = "input"
-	listID    nodeID = "list"
-	previewID nodeID = "preview"
+	inputID         nodeID = "input"
+	listID          nodeID = "list"
+	departingListID nodeID = "departing list"
+	previewID       nodeID = "preview"
 	// previewBoxID is the preview's box, which a short stacked layout drops.
 	previewBoxID nodeID = "preview box"
 )
@@ -284,6 +285,9 @@ func (s listScrollbar) Layout(ctx bloom.Context) bloom.Child {
 }
 
 func (m teaModel) listScrollbar() bloom.ScrollbarNode {
+	if m.departingRows != nil {
+		return bloom.ScrollbarOf(departingListID)
+	}
 	bar := bloom.ScrollbarOf(listID)
 	if m.selectable() {
 		bar = bar.OnScroll(m.scrollList(m.list.Query))
@@ -292,17 +296,33 @@ func (m teaModel) listScrollbar() bloom.ScrollbarNode {
 }
 
 func (m teaModel) listBody(width int) bloom.FlexNode {
+	// This receiver is a view copy. Keep the rows that are leaving in
+	// their original slots until Bloom finishes the last frame.
+	outgoing := m.departingRows != nil
+	if outgoing {
+		m.list.Filtered = m.departingRows
+		m.list.Selected = m.departingSelected
+	}
 	if len(m.list.Filtered) == 0 {
 		return bloom.Column(bloom.Text(fitLine(emptyStyle.Render("No matching sessions"), width)))
 	}
 	clickable := m.selectable()
-	return bloom.Column(bloom.Fill(bloom.List(len(m.list.Filtered), func(i int) bloom.Child {
+	list := bloom.List(len(m.list.Filtered), func(i int) bloom.Child {
 		row := bloom.Text(fitLine(m.listRow(i, width), width))
-		if clickable {
+		remote := m.list.Filtered[i].Machine != ""
+		if clickable && (!remote || !outgoing) {
 			row = row.On(workspaceClick(sessionmodel.Key(m.list.Filtered[i])))
 		}
+		if remote && m.remoteVisibility.Animating() {
+			return bloom.Transition(m.remoteVisibility.Float(), row, fx.Wave{From: fx.Left})
+		}
 		return row
-	}).Offset(m.listOffset).Keep(m.list.Selected).ID(listID)))
+	})
+	if outgoing {
+		// Scrollbar offsets from this list don't index the filtered results.
+		return bloom.Column(bloom.Fill(list.Offset(m.departingFirst).ID(departingListID)))
+	}
+	return bloom.Column(bloom.Fill(list.Offset(m.listOffset).Keep(m.list.Selected).ID(listID)))
 }
 
 // listRow draws workspace i of the filtered list, with the selection rail

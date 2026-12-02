@@ -1123,3 +1123,49 @@ func TestReduceMotionStillsAgentSpinner(t *testing.T) {
 	assert.Equal(t, before, strippedLines(m.View().Content)[listFirstRowIndex])
 	assert.Nil(t, next)
 }
+
+func TestRemoteRowWaveTransition(t *testing.T) {
+	t.Setenv("REX_SESH_REDUCE_MOTION", "0")
+	local := model.Session{Source: "rex", Name: "local-row"}
+	remote := model.Session{Source: "rex", Machine: "host", Name: strings.Repeat("r", 40) + "-end"}
+	m := newTeaModel([]model.Session{remote, local}, Options{DisplayOptions: DisplayOptions{HidePreview: true}})
+	m.width, m.height = 80, 20
+	now := time.Now()
+	m.remoteVisibility = anim.NewValue(1, anim.Duration(time.Second), anim.Ease(anim.Linear), anim.Clock(func() time.Time { return now }))
+	toggle := func() {
+		next, _ := m.Update(tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
+		m = next.(teaModel)
+	}
+	advance := func(d time.Duration) {
+		now = now.Add(d)
+		m.remoteVisibility.Advance(now)
+		next, _ := m.Update(anim.FrameMsg{})
+		m = next.(teaModel)
+	}
+	frame := func() string { return ansi.Strip(m.View().Content) }
+
+	toggle()
+	require.Equal(t, []model.Session{local}, m.list.Filtered)
+	assert.Contains(t, frame(), remote.Name, "the exiting remote row starts visible")
+	advance(time.Second / 2)
+	mid := frame()
+	assert.Contains(t, mid, "[host]")
+	assert.NotContains(t, mid, "-end")
+	assert.Contains(t, mid, local.Name)
+
+	toggle()
+	assert.InDelta(t, 0.5, m.remoteVisibility.Float(), 0.001, "reversing preserves progress")
+	advance(time.Second)
+	assert.Contains(t, frame(), remote.Name)
+
+	toggle()
+	advance(time.Second)
+	assert.NotContains(t, frame(), "[host]")
+	toggle()
+	assert.NotContains(t, frame(), "[host]", "entering starts hidden")
+	advance(time.Second / 2)
+	assert.Contains(t, frame(), "[host]")
+	assert.NotContains(t, frame(), "-end")
+	advance(time.Second)
+	assert.Contains(t, frame(), remote.Name)
+}

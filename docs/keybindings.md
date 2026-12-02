@@ -32,6 +32,9 @@ settings key. Run `rex-sesh config edit` to open the settings editor instead.
 Typing updates the filter, even when the list is focused. Any key that isn't in
 the table goes to the filter, and focus moves back to it.
 
+A wave travels across remote rows when you switch to local-only results or
+show all hosts again. Set `REX_SESH_REDUCE_MOTION=1` to switch instantly.
+
 When the picker refuses a key, the list shakes, unless `REX_SESH_REDUCE_MOTION`
 is set.
 
