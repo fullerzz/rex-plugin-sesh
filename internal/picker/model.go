@@ -28,6 +28,9 @@ func (m *Model) Filter(q string) {
 	m.Query = q
 	m.Filtered = m.Filtered[:0]
 	var homeMatches []model.Session
+	// Open Rex sessions lead the path matches: a path search is usually a
+	// search for a project, and its open session is where to go.
+	var openPathMatches []model.Session
 	var pathMatches []model.Session
 	homeQuery := strings.EqualFold(q, "home")
 	for _, s := range m.All {
@@ -41,20 +44,23 @@ func (m *Model) Filter(q string) {
 		if !nameMatch && !pathMatch {
 			continue
 		}
-		if home {
-			if !m.DisableHomePrioritization {
-				homeMatches = append(homeMatches, s)
-			} else {
-				pathMatches = append(pathMatches, s)
-			}
+		if home && !m.DisableHomePrioritization {
+			homeMatches = append(homeMatches, s)
 			continue
 		}
-		if nameMatch {
+		switch {
+		// An empty query ranks nothing, so every row keeps the source order.
+		// A zoxide row is named after its path's last component, so its name
+		// match is a path match; so is the home alias.
+		case q == "" || nameMatch && !home && s.Source != "zoxide":
 			m.Filtered = append(m.Filtered, s)
-		} else {
+		case s.Source == "rex":
+			openPathMatches = append(openPathMatches, s)
+		default:
 			pathMatches = append(pathMatches, s)
 		}
 	}
+	m.Filtered = append(m.Filtered, openPathMatches...)
 	m.Filtered = append(m.Filtered, pathMatches...)
 	if len(homeMatches) > 0 {
 		m.Filtered = append(homeMatches, m.Filtered...)
