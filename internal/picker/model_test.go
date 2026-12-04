@@ -42,11 +42,53 @@ func TestFilterRanksNameMatchesBeforePathMatches(t *testing.T) {
 
 	m.Filter("api")
 
-	want := []string{"api-service", "api-both", "api-web", "", "worker"}
+	want := []string{"api-service", "api-both", "api-web", "worker", ""}
 	require.Len(t, m.Filtered, len(want))
 	for i, name := range want {
 		require.Equal(t, name, m.Filtered[i].Name)
 	}
+}
+func TestFilterRanksOpenSessionsAboveZoxideEntriesWithMatchingPaths(t *testing.T) {
+	m := New([]model.Session{
+		{Source: "zoxide", Name: "rex-plugin-sesh", Path: "/code/rex-plugin-sesh"},
+		{Source: "config", Name: "notes", Path: "/code/rex-plugin-sesh/docs"},
+		{Source: "rex", Name: "picker-ranking", Path: "/code/rex-plugin-sesh", SessionID: "s1"},
+	})
+
+	m.Filter("rex-plugin")
+
+	assert.Equal(t, []string{"picker-ranking", "rex-plugin-sesh", "notes"}, filteredNames(m))
+}
+func TestFilterKeepsSourceOrderWhenQueryIsEmpty(t *testing.T) {
+	m := New([]model.Session{
+		{Source: "zoxide", Name: "api", Path: "/work/api"},
+		{Source: "rex", Name: "web", Path: "/work/web", SessionID: "s1"},
+	})
+
+	m.Filter("api")
+	m.Filter("")
+
+	assert.Equal(t, []string{"api", "web"}, filteredNames(m))
+}
+func TestFilterRanksOpenHomeSessionWithOpenPathMatchesWhenHomeIsNotPrioritized(t *testing.T) {
+	t.Setenv("HOME", "/Users/zach")
+	m := New([]model.Session{
+		{Source: "zoxide", Name: "zach", Path: "/Users/zach"},
+		{Source: "rex", Name: "dotfiles", Path: "/Users/zach", SessionID: "s1"},
+		{Source: "rex", Name: "scratch", Path: "/tmp/home-project", SessionID: "s2"},
+	})
+	m.DisableHomePrioritization = true
+
+	m.Filter("home")
+
+	assert.Equal(t, []string{"dotfiles", "scratch", "zach"}, filteredNames(m))
+}
+func filteredNames(m Model) []string {
+	names := make([]string, len(m.Filtered))
+	for i, s := range m.Filtered {
+		names[i] = s.Name
+	}
+	return names
 }
 func TestFilterKeepsNameMatchAheadOfPathOnlyWorktreeParent(t *testing.T) {
 	m := New([]model.Session{

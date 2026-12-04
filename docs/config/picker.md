@@ -59,8 +59,9 @@ Directories stay where [`list.source_order`](../config.md#sources) puts them.
 ### Search ranking
 
 The filter matches names and paths, ignoring case, wherever the text appears.
-Name matches come first, then rows that match only by path. Each group keeps
-its order.
+Name matches come first, then rows that match only by path. Among the path
+matches, open Rex sessions come before the rest. A zoxide row is named after
+its folder, so it counts as a path match. Each group keeps its order.
 
 A host's session also matches its host's name: `devbox api` finds
 `[devbox] api`.
