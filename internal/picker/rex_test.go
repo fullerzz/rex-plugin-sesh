@@ -135,3 +135,37 @@ func TestEnterWaitsForRemoteMatch(t *testing.T) {
 	assert.Nil(t, cmd)
 	assert.False(t, next.chosen)
 }
+
+func TestLocalOnlyShortcutKeepsQueryAcrossDiscovery(t *testing.T) {
+	local := model.Session{Source: "rex", Name: "api", SessionID: "s1"}
+	workspace := model.Session{Source: "config", Name: "api-docs"}
+	remote := model.Session{Source: "rex", Name: "api", Machine: "build", SessionID: "s1"}
+	items := []model.Session{local, workspace, remote, {Name: "unrelated"}}
+	for _, tc := range []struct {
+		previewKey string
+		toggle     tea.KeyPressMsg
+	}{
+		{"ctrl+o", tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl}},
+		{"ctrl+l", tea.KeyPressMsg{Code: tea.KeyF3}},
+	} {
+		t.Run(tc.previewKey, func(t *testing.T) {
+			t.Setenv("REX_SESH_REDUCE_MOTION", "1")
+			m := newTeaModel(items[:2], Options{
+				DisplayOptions: DisplayOptions{CyclePreviewModeKey: &tc.previewKey, HidePreview: true},
+				LoadSessions:   func() (ReloadResult, error) { return ReloadResult{Sessions: items}, nil },
+			})
+			update := func(msg tea.Msg) {
+				next, _ := m.Update(msg)
+				m = next.(teaModel)
+			}
+			update(tea.PasteMsg{Content: "api"})
+			update(tc.toggle)
+			update(sessionsLoadedMsg{result: ReloadResult{Sessions: items}})
+			assert.Equal(t, []model.Session{local, workspace}, m.list.Filtered)
+			assert.Contains(t, ansi.Strip(m.View().Content), "2/4 sessions · local only")
+			update(tc.toggle)
+			assert.Equal(t, "api", m.input.Value())
+			assert.ElementsMatch(t, []model.Session{local, workspace, remote}, m.list.Filtered)
+		})
+	}
+}
