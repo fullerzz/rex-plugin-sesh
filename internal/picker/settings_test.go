@@ -273,3 +273,21 @@ func TestFooterKeepsKeysWithoutBackend(t *testing.T) {
 	m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true, OpenSettingsKey: &binding}})
 	assert.Equal(t, "enter select · ctrl+j/k · ctrl+r rex order · ctrl+x close · esc exit", ansi.Strip(m.footerText()))
 }
+
+func TestSettingsKeyOnPickerKeyStillWorksWhileBusy(t *testing.T) {
+	binding := "esc"
+	m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true, OpenSettingsKey: &binding}, Backend: &fakeBackend{}})
+	m.closingSessionID = "w1"
+	m.cancelWorkspaceClose = func() {}
+	next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	assert.True(t, next.(teaModel).quitAfterWorkspaceClose, "esc still cancels the close and quits")
+	assert.False(t, next.(teaModel).settingsBusy)
+}
+
+func TestSettingsLinkIgnoredWhileBusy(t *testing.T) {
+	m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true}, Backend: &fakeBackend{}})
+	m.switchingKey = "alpha"
+	next, cmd := m.Update(settingsClickedMsg{})
+	assert.False(t, next.(teaModel).settingsBusy)
+	assert.Nil(t, cmd)
+}
