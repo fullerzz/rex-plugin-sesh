@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -121,10 +120,12 @@ func (s standalone) Update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:ireturn 
 
 func newModel(doc *config.SettingsDocument) Model {
 	cfg := config.Default()
+	fields := fieldsFromConfig(cfg)
 	if doc != nil {
 		cfg = doc.Config
+		fields = fieldsFromDocument(doc)
 	}
-	m := Model{doc: doc, fields: fieldsFromConfig(cfg), width: 90, height: 28, palette: uitheme.Resolve(cfg.TUI.HerdrThemeInherit)}
+	m := Model{doc: doc, fields: fields, width: 90, height: 28, palette: uitheme.Resolve(cfg.TUI.HerdrThemeInherit)}
 	m.input = textinput.New()
 	m.input.CharLimit = 0
 	m.area = textarea.New()
@@ -257,6 +258,8 @@ func (m Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) { //nolint:ireturn 
 			return m.editField(key)
 		case "ctrl+r":
 			m.fields[m.cursor].value = m.fields[m.cursor].original
+			m.fields[m.cursor].set = false
+			m.syncInherited()
 			m.status = "Reverted selected setting."
 		case "ctrl+s":
 			if len(m.changes()) == 0 && !m.doc.Missing {
@@ -400,6 +403,8 @@ func (m Model) editKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) { //nolint:iret
 			return m, nil
 		}
 		m.fields[m.cursor].value = value
+		m.fields[m.cursor].set = true
+		m.syncInherited()
 		m.mode = form
 		m.area.Blur()
 		m.input.Blur()
@@ -527,7 +532,7 @@ func (m Model) saved(msg savedMsg) (tea.Model, tea.Cmd) { //nolint:ireturn // Bu
 	oldMigration := m.migration
 	m.doc = msg.doc
 	m.migration = nil
-	m.fields = fieldsFromConfig(msg.doc.Config)
+	m.fields = fieldsFromDocument(msg.doc)
 	m.mode = form
 	m.result = Result{Path: msg.doc.SelectedPath, Saved: true}
 	m.opts.Path = msg.doc.SelectedPath
@@ -631,7 +636,7 @@ func (m Model) body() (string, []string, string, int) {
 			lines = append(lines, "Create "+safe(m.doc.SelectedPath), "")
 		}
 		for _, field := range m.fields {
-			if !reflect.DeepEqual(field.value, field.original) {
+			if field.changed() {
 				lines = append(lines, m.wrap(label.Render(field.label)+" "+muted.Render("("+field.key+")")+"\n  "+before.Render(display(field.original))+muted.Render(" → ")+after.Render(display(field.value)))...)
 			}
 		}
@@ -676,7 +681,7 @@ func (m Model) body() (string, []string, string, int) {
 				previous = section
 			}
 			mark := " "
-			if !reflect.DeepEqual(field.value, field.original) {
+			if field.changed() {
 				mark = "*"
 			}
 			label := fmt.Sprintf("%s %-25s %s", mark, field.label, display(field.value))

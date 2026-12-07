@@ -17,6 +17,7 @@ const (
 
 type KeyConfig struct {
 	CyclePreviewMode string
+	OpenSettings     string
 }
 
 type Config struct {
@@ -82,7 +83,7 @@ type WildcardConfig struct {
 
 func Default() Config {
 	return Config{
-		Keys:                 KeyConfig{CyclePreviewMode: "ctrl+o"},
+		Keys:                 KeyConfig{CyclePreviewMode: "ctrl+o", OpenSettings: "f2"},
 		History:              HistoryConfig{LastWorkspaceLabel: DefaultLastWorkspaceLabel},
 		DirLength:            1,
 		SortOrder:            []string{"rex", "config", "zoxide", "dir"},

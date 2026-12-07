@@ -156,13 +156,16 @@ itself fails, the warning starts with `warning: rex hosts unavailable:`.
 
 The Rex app handles keys that your Rex config binds before the picker sees
 them. Run `rex keymap` and look for `f2`. If your `init.lua` binds it, the
-picker never receives it. Edit settings with:
+picker never receives it. Click **settings** in the picker's footer, or edit
+settings with:
 
 ```bash
 rex-sesh config edit
 ```
 
-Or remove the `f2` binding from `init.lua`, then run `rex config reload`. Other
+To use a key again, set [`keys.open_settings`](config/picker.md#keys) to one
+your Rex config leaves alone, or remove the `f2` binding from `init.lua` and run
+`rex config reload`. Other
 picker keys work the same way: a key your Rex config binds never reaches the
 picker.
 

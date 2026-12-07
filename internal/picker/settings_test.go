@@ -3,10 +3,12 @@ package picker
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/fullerzz/rex-plugin-sesh/internal/config"
 	sessionmodel "github.com/fullerzz/rex-plugin-sesh/internal/model"
 	"github.com/fullerzz/rex-plugin-sesh/internal/settings"
@@ -154,4 +156,120 @@ func TestSettingsReloadErrorRetainsPickerAndBackend(t *testing.T) {
 	assert.Same(t, backend, m.backend)
 	assert.Equal(t, []string{"alpha"}, sessionNames(m.list.All))
 	assert.Contains(t, m.closeError, "picker reload failed")
+}
+
+func TestOpenSettingsKeyIsConfigurable(t *testing.T) {
+	binding := "alt+s"
+	m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true, OpenSettingsKey: &binding}, Backend: &fakeBackend{}})
+	assert.True(t, strings.HasPrefix(ansi.Strip(m.footerText()), "alt+s settings · "))
+
+	next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyF2})
+	assert.False(t, next.(teaModel).settingsBusy, "f2 no longer opens settings")
+
+	next, cmd := m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModAlt})
+	require.NotNil(t, cmd)
+	assert.True(t, next.(teaModel).settingsBusy)
+}
+
+func TestDisabledOpenSettingsKeyLeavesTheLink(t *testing.T) {
+	binding := ""
+	m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true, OpenSettingsKey: &binding}, Backend: &fakeBackend{}})
+	assert.True(t, strings.HasPrefix(ansi.Strip(m.footerText()), "settings · "))
+	next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyF2})
+	assert.False(t, next.(teaModel).settingsBusy)
+}
+
+func TestFooterSettingsLinkOpensSettings(t *testing.T) {
+	for _, binding := range []string{"f2", ""} {
+		t.Run("key "+binding, func(t *testing.T) {
+			m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true, OpenSettingsKey: &binding}, Backend: &fakeBackend{}})
+			m.width, m.height = 100, 12
+			view := m.View()
+			link, ok := m.ui.Frame().Rect(settingsLinkID)
+			require.True(t, ok, "the footer shows the settings link")
+			row := []rune(strippedLines(view.Content)[link.Min.Y])
+			require.LessOrEqual(t, link.Max.X, len(row))
+			assert.Equal(t, "settings", string(row[link.Min.X:link.Max.X]), "the link covers the word it draws")
+
+			click := func(x int) tea.Cmd {
+				view.OnMouse(tea.MouseClickMsg{X: x, Y: link.Min.Y, Button: tea.MouseLeft})
+				return view.OnMouse(tea.MouseReleaseMsg{X: x, Y: link.Min.Y, Button: tea.MouseLeft})
+			}
+			assert.Nil(t, click(link.Max.X+3), "the help beside the link does not open settings")
+			cmd := click(link.Min.X)
+			require.NotNil(t, cmd)
+			msg := previewResult(cmd)
+			require.Equal(t, settingsClickedMsg{}, msg)
+
+			next, open := m.Update(msg)
+			require.NotNil(t, open)
+			assert.True(t, next.(teaModel).settingsBusy)
+		})
+	}
+}
+
+func TestFooterHasNoSettingsLinkWithoutBackend(t *testing.T) {
+	m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true}})
+	m.width, m.height = 100, 12
+	view := m.View()
+	_, ok := m.ui.Frame().Rect(settingsLinkID)
+	assert.False(t, ok)
+	assert.NotContains(t, ansi.Strip(view.Content), "settings")
+}
+
+func TestOpenSettingsKeyMatchesShiftedBindings(t *testing.T) {
+	for _, tc := range []struct {
+		binding string
+		key     tea.KeyPressMsg
+	}{
+		{"P", tea.KeyPressMsg{Code: 'p', Mod: tea.ModShift, Text: "P"}},
+		{"?", tea.KeyPressMsg{Code: '/', Mod: tea.ModShift, Text: "?"}},
+		{"ctrl+shift+p", tea.KeyPressMsg{Code: 'p', ShiftedCode: 'P', Mod: tea.ModCtrl | tea.ModShift}},
+		{"alt+shift+/", tea.KeyPressMsg{Code: '/', ShiftedCode: '?', Mod: tea.ModAlt | tea.ModShift}},
+	} {
+		m := newTeaModel(nil, Options{DisplayOptions: DisplayOptions{HidePreview: true, OpenSettingsKey: &tc.binding}, Backend: &fakeBackend{}})
+		updated, _ := m.Update(tc.key)
+		assert.True(t, updated.(teaModel).settingsBusy, "binding %q", tc.binding)
+	}
+}
+
+func TestNarrowFooterDropsSettingsLink(t *testing.T) {
+	binding := "f2"
+	m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true, OpenSettingsKey: &binding}, Backend: &fakeBackend{}})
+	m.width, m.height = 12, 12
+	m.View()
+	_, ok := m.ui.Frame().Rect(settingsLinkID)
+	assert.False(t, ok, "a link cut short is not clickable")
+}
+
+func TestFooterLeavesOutKeysTheBindingsTake(t *testing.T) {
+	for _, tc := range []struct{ settings, preview, want string }{
+		{"f2", "ctrl+o", "f2 settings · enter select · ctrl+j/k · ctrl+r rex order · ctrl+x close · esc exit"},
+		{"esc", "ctrl+o", "esc settings · enter select · ctrl+j/k · ctrl+r rex order · ctrl+x close · ctrl+c exit"},
+		{"enter", "ctrl+o", "enter settings · ctrl+j/k · ctrl+r rex order · ctrl+x close · esc exit"},
+		{"ctrl+r", "ctrl+o", "ctrl+r settings · enter select · ctrl+j/k · ctrl+x close · esc exit"},
+		{"ctrl+j", "ctrl+o", "ctrl+j settings · enter select · ctrl+k · ctrl+r rex order · ctrl+x close · esc exit"},
+		{"ctrl+x", "ctrl+o", "ctrl+x settings · enter select · ctrl+j/k · ctrl+r rex order · esc exit"},
+		{"f2", "esc", "f2 settings · enter select · ctrl+j/k · ctrl+r rex order · ctrl+x close · ctrl+c exit"},
+		{"ctrl+c", "esc", "ctrl+c settings · enter select · ctrl+j/k · ctrl+r rex order · ctrl+x close"},
+	} {
+		t.Run(tc.settings+" and "+tc.preview, func(t *testing.T) {
+			m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true, OpenSettingsKey: &tc.settings, CyclePreviewModeKey: &tc.preview}, Backend: &fakeBackend{}})
+			assert.Equal(t, tc.want, ansi.Strip(m.footerText()))
+		})
+	}
+}
+
+func TestCtrlCQuitsWhenSettingsTakesEsc(t *testing.T) {
+	binding := "esc"
+	m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true, OpenSettingsKey: &binding}, Backend: &fakeBackend{}})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	require.NotNil(t, cmd)
+	assert.IsType(t, tea.QuitMsg{}, previewResult(cmd))
+}
+
+func TestFooterKeepsKeysWithoutBackend(t *testing.T) {
+	binding := "esc"
+	m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true, OpenSettingsKey: &binding}})
+	assert.Equal(t, "enter select · ctrl+j/k · ctrl+r rex order · ctrl+x close · esc exit", ansi.Strip(m.footerText()))
 }

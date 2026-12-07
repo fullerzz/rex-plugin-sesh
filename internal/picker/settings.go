@@ -14,17 +14,36 @@ type settingsOpenedMsg struct {
 	model settings.Model
 	err   error
 }
+
+// settingsClickedMsg is a click on the footer's settings link.
+type settingsClickedMsg struct{}
+
 type settingsReloadedMsg struct {
 	options DisplayOptions
 	result  ReloadResult
 	err     error
 }
 
+// settingsKey is the key that opens settings, or "" when none does. The
+// preview key keeps precedence over a settings key that matches it.
 func (m teaModel) settingsKey() string {
-	if m.cyclePreviewModeKey == "f2" {
-		return "ctrl+,"
+	if m.openSettingsKey == m.cyclePreviewModeKey {
+		return ""
 	}
-	return "f2"
+	return m.openSettingsKey
+}
+
+// opensSettings reports whether msg asks for the settings editor: the
+// settings key or a click on the footer's settings link.
+func (m teaModel) opensSettings(msg tea.Msg) bool {
+	switch msg := msg.(type) {
+	case settingsClickedMsg:
+		return true
+	case tea.KeyPressMsg:
+		key := m.settingsKey()
+		return key != "" && msg.String() == key
+	}
+	return false
 }
 
 func (m teaModel) updateSettings(msg tea.Msg) (teaModel, tea.Cmd, bool) {
@@ -141,8 +160,7 @@ func (m teaModel) updateSettings(msg tea.Msg) (teaModel, tea.Cmd, bool) {
 		m.settings = &editor
 		return m, cmd, true
 	}
-	key, ok := msg.(tea.KeyPressMsg)
-	if !ok || key.String() != m.settingsKey() || m.backend == nil {
+	if !m.opensSettings(msg) || m.backend == nil {
 		return m, nil, false
 	}
 	// A close or switch result must not reach the settings editor.

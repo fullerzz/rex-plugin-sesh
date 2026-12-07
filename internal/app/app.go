@@ -321,6 +321,7 @@ func pickerOptionsFromConfig(ctx context.Context, output io.Writer, cfg config.C
 		HidePreview:                    !cfg.TUI.ShowPreview,
 		PreviewMode:                    cfg.TUI.PreviewMode,
 		CyclePreviewModeKey:            &cfg.Keys.CyclePreviewMode,
+		OpenSettingsKey:                &cfg.Keys.OpenSettings,
 		DefaultPreviewCommand:          cfg.DefaultSessionConfig.PreviewCommand,
 		WorkspaceSort:                  cfg.TUI.DefaultSort,
 		HideLastWorkspace:              !cfg.TUI.ShowLastWorkspace,

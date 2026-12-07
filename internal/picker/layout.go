@@ -45,6 +45,8 @@ const (
 	previewID nodeID = "preview"
 	// previewBoxID is the preview's box, which a short stacked layout drops.
 	previewBoxID nodeID = "preview box"
+	// settingsLinkID is the footer's settings link.
+	settingsLinkID nodeID = "settings link"
 )
 
 // pickerTree lays out the picker screen: the filter in a box with the
@@ -83,7 +85,7 @@ func (m teaModel) pickerTree() bloom.BoxNode {
 		textLine("", width),
 		m.filterBox(width),
 		bloom.Fill(body),
-		textLine(m.footerLine(m.footerText(), width), width),
+		m.footer(width),
 		textLine("", width),
 	)
 	box := bloom.Box(lipgloss.NewStyle().Padding(0, horizontalPadding), screen)
@@ -208,6 +210,23 @@ func (m teaModel) pickerLayers(width int) []bloom.LayerNode {
 		layers = append(layers, smear)
 	}
 	return layers
+}
+
+// footer is the footer line, with its settings link clickable while the
+// whole word is on screen.
+func (m teaModel) footer(width int) bloom.SlotNode {
+	line := m.footerLine(m.footerText(), width)
+	start, ok := m.settingsLinkStart()
+	end := start + len(settingsWord)
+	if !ok || ansi.Strip(ansi.Cut(line, start, end)) != settingsWord {
+		return textLine(line, width)
+	}
+	link := bloom.Text(ansi.Cut(line, start, end)).ID(settingsLinkID).On(on.Click(on.Msg(settingsClickedMsg{})))
+	return bloom.Fixed(1, bloom.Row(
+		bloom.Fixed(start, bloom.Text(ansi.Cut(line, 0, start))),
+		bloom.Fixed(end-start, link),
+		bloom.Fill(bloom.Text(ansi.Cut(line, end, width))),
+	))
 }
 
 func textLine(line string, width int) bloom.SlotNode {

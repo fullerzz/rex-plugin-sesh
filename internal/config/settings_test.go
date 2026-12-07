@@ -132,3 +132,22 @@ func TestSettingsSavePreservesPaneLayouts(t *testing.T) {
 	require.Len(t, cfg.WindowConfigs, 1)
 	assert.Len(t, cfg.WindowConfigs[0].Panes, 2)
 }
+
+func TestSettingsSaveOpenSettingsKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	original := []byte("version = 1\n")
+	require.NoError(t, os.WriteFile(path, original, 0600))
+	doc, err := OpenSettings(LoadOptions{Path: path})
+	require.NoError(t, err)
+
+	err = doc.Save(map[string]any{"keys.open_settings": "ctrl+o"})
+	require.ErrorContains(t, err, "keys.open_settings")
+	data, err := os.ReadFile(path) //nolint:gosec // Test-owned temporary file.
+	require.NoError(t, err)
+	assert.Equal(t, original, data, "a refused key leaves the file alone")
+
+	require.NoError(t, doc.Save(map[string]any{"keys.open_settings": "alt+s"}))
+	cfg, _, err := Load(LoadOptions{Path: path})
+	require.NoError(t, err)
+	assert.Equal(t, "alt+s", cfg.Keys.OpenSettings)
+}

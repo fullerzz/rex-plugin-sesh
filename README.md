@@ -89,7 +89,7 @@ then run `rex config reload`.
 | `enter` | Switch the Rex app to the selected session and close the picker. On a directory, open a new Rex session there first. |
 | `ctrl+j` / `ctrl+k`, arrows | Move the selection. |
 | `ctrl+o` | Switch the preview between command output and the session's live screen. Directories keep their command preview. |
-| `f2` | Open the settings editor. |
+| `f2` | Open the settings editor. Clicking **settings** in the footer does the same. Set `keys.open_settings` to change the key. |
 | `esc` | Close the picker. |
 
 The picker lists your open Rex sessions first, then each host's sessions, then
@@ -108,8 +108,9 @@ for example because Remote Control is off, the picker stays open and shows the
 app's message.
 
 If your Rex config binds a key the picker uses, the app takes the key first.
-For example, binding `f2` in `init.lua` hides the settings editor; run
-`rex-sesh config edit` instead.
+For example, binding `f2` in `init.lua` hides the settings key. Click
+**settings** in the footer, set `keys.open_settings` to a key Rex leaves alone,
+or run `rex-sesh config edit`.
 
 ## Configuration
 
