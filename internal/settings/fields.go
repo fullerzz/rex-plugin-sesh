@@ -2,6 +2,7 @@ package settings
 
 import (
 	"reflect"
+	"strings"
 
 	"github.com/fullerzz/rex-plugin-sesh/internal/config"
 )
@@ -22,8 +23,7 @@ type field struct {
 // key following the preview key while the file leaves it out.
 func fieldsFromDocument(doc *config.SettingsDocument) []field {
 	fields := fieldsFromConfig(doc.Config)
-	keys, _ := doc.Explicit["keys"].(map[string]any)
-	if _, ok := keys["open_settings"]; !ok {
+	if !explicitSetting(doc.Explicit, "keys", "open_settings") {
 		for i := range fields {
 			if fields[i].key == "keys.open_settings" {
 				fields[i].inherit = inheritedOpenSettingsKey
@@ -31,6 +31,23 @@ func fieldsFromDocument(doc *config.SettingsDocument) []field {
 		}
 	}
 	return fields
+}
+
+// explicitSetting reports whether the file sets table.key. It ignores case,
+// as the config decoder does.
+func explicitSetting(explicit map[string]any, table, key string) bool {
+	for name, value := range explicit {
+		section, _ := value.(map[string]any)
+		if !strings.EqualFold(name, table) {
+			continue
+		}
+		for name := range section {
+			if strings.EqualFold(name, key) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // inheritedOpenSettingsKey is the key that opens settings while

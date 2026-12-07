@@ -125,7 +125,9 @@ picker doesn't use. An empty value turns the key off and hides its hint;
 precedence over the picker's other keys, but not over `cycle_preview_mode`:
 the two must differ. An empty value turns the key off; clicking **settings** in
 the footer still opens the editor. The footer leaves out any picker key that
-either binding takes, and shows `ctrl+c exit` when one takes `esc`.
+either binding takes, and shows `ctrl+c exit` when one takes `esc`. The two
+keys can't take both `esc` and `ctrl+c`, so one of them still closes the
+picker.
 
 If you set `cycle_preview_mode` to `"f2"` and leave `open_settings` unset, the
 settings editor moves to `ctrl+,`. The settings editor shows the key that

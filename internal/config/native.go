@@ -42,6 +42,12 @@ func OpenSettingsKey(configured *string, cyclePreview string) string {
 
 const unsupportedKeyFormat = "unsupported key %q; use Bubble Tea key names such as ctrl+o, alt+p, or f2, or an empty string to disable; for shifted printable keys use the resulting character (e.g. P instead of shift+p), and with other modifiers use the unshifted base key (e.g. ctrl+shift+p or alt+shift+/)"
 
+// keysTakeBothExits reports whether the two keys take both of the picker's
+// exit keys, leaving no key to close it.
+func keysTakeBothExits(a, b string) bool {
+	return (a == "esc" && b == "ctrl+c") || (a == "ctrl+c" && b == "esc")
+}
+
 // cyclePreviewKey is the preview key this document gives, its default when
 // it sets none.
 func (n nativeConfig) cyclePreviewKey() string {
@@ -238,6 +244,9 @@ func (n nativeConfig) validate(path string) error {
 	}
 	if open := n.Keys.OpenSettings; open != nil && *open != "" && *open == n.cyclePreviewKey() {
 		return fail("keys.open_settings", "%q is also keys.cycle_preview_mode; choose a different key for one of them", *open)
+	}
+	if preview := n.cyclePreviewKey(); keysTakeBothExits(preview, OpenSettingsKey(n.Keys.OpenSettings, preview)) {
+		return fail("keys", "cycle_preview_mode and open_settings take both esc and ctrl+c; leave one of them to close the picker")
 	}
 	seenSources := map[string]bool{}
 	for _, s := range n.List.SourceOrder {

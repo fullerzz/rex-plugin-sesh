@@ -882,6 +882,7 @@ func (m teaModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.previewKey = ""
 		return m.refreshPreview()
 	}
+	// Keep pickerKeys in step with the cases below.
 	switch key.String() {
 	case "ctrl+c", "esc":
 		if m.closingSessionID != "" {
@@ -935,6 +936,14 @@ func (m teaModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // busy reports a close or switch in flight, whose result the picker awaits.
+// pickerKeys are the keys the picker's own key switch in update handles.
+var pickerKeys = map[string]bool{
+	"ctrl+c": true, "esc": true, "enter": true,
+	"up": true, "ctrl+p": true, "ctrl+k": true,
+	"down": true, "ctrl+n": true, "ctrl+j": true,
+	"ctrl+u": true, "ctrl+r": true, "ctrl+x": true, "right": true,
+}
+
 func (m teaModel) busy() bool {
 	return m.closingSessionID != "" || m.switchingKey != ""
 }

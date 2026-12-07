@@ -621,6 +621,21 @@ func TestNativeOpenSettingsKeyValidation(t *testing.T) {
 	}
 }
 
+func TestNativeKeysLeaveAKeyboardExit(t *testing.T) {
+	for _, keys := range []string{
+		"open_settings = \"ctrl+c\"\ncycle_preview_mode = \"esc\"",
+		"open_settings = \"esc\"\ncycle_preview_mode = \"ctrl+c\"",
+	} {
+		_, err := loadNative(t, "version = 1\n[keys]\n"+keys+"\n")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "keys")
+	}
+	for _, keys := range []string{`open_settings = "esc"`, `cycle_preview_mode = "ctrl+c"`} {
+		_, err := loadNative(t, "version = 1\n[keys]\n"+keys+"\n")
+		require.NoError(t, err, keys)
+	}
+}
+
 func TestKeyBindingNamesMatchBubbleTea(t *testing.T) {
 	codes := []rune{tea.KeyEnter, tea.KeyTab, tea.KeyBackspace, tea.KeyEscape, tea.KeySpace}
 	for code := tea.KeyUp; code <= tea.KeyIsoLevel5Shift; code++ {

@@ -291,3 +291,14 @@ func TestSettingsLinkIgnoredWhileBusy(t *testing.T) {
 	assert.False(t, next.(teaModel).settingsBusy)
 	assert.Nil(t, cmd)
 }
+
+func TestUnboundSettingsKeyKeepsListFocusWhileBusy(t *testing.T) {
+	m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true}, Backend: &fakeBackend{}})
+	m.listFocused = true
+	m.input.Blur()
+	m.closingSessionID = "w1"
+	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyF2})
+	assert.True(t, next.(teaModel).listFocused, "f2 does nothing while a close runs")
+	assert.False(t, next.(teaModel).settingsBusy)
+	assert.Nil(t, cmd)
+}

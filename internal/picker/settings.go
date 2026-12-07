@@ -163,11 +163,11 @@ func (m teaModel) updateSettings(msg tea.Msg) (teaModel, tea.Cmd, bool) {
 	if !m.opensSettings(msg) || m.backend == nil {
 		return m, nil, false
 	}
-	// A close or switch result must not reach the settings editor. A key
-	// press goes on to the picker, which may bind the same key, such as esc.
+	// A close or switch result must not reach the settings editor. A key the
+	// picker binds too, such as esc, goes on to the picker.
 	if m.busy() {
-		_, click := msg.(settingsClickedMsg)
-		return m, nil, click
+		key, press := msg.(tea.KeyPressMsg)
+		return m, nil, !press || !pickerKeys[key.String()]
 	}
 	m = m.cancelActivePreview()
 	m.previewRequestID++

@@ -107,3 +107,12 @@ func TestRevertedSettingsKeyFollowsPreviewKeyAgain(t *testing.T) {
 	assert.Equal(t, "ctrl+,", fieldValue(t, m, "keys.open_settings"))
 	assert.NotContains(t, m.changes(), "keys.open_settings")
 }
+
+func TestSettingsKeySetInAnyCaseIsExplicit(t *testing.T) {
+	m, path := openKeysEditor(t, "version = 1\n[keys]\nOPEN_SETTINGS = \"f3\"\n")
+	cfg, _, err := config.Load(config.LoadOptions{Path: path})
+	require.NoError(t, err)
+	require.Equal(t, "f3", cfg.Keys.OpenSettings, "the decoder accepts the key in any case")
+	m = setText(t, m, "keys.cycle_preview_mode", "alt+p")
+	assert.Equal(t, "f3", fieldValue(t, m, "keys.open_settings"))
+}
