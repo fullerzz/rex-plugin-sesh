@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2/unstable"
@@ -87,14 +88,15 @@ func settingNewlines(s string, data []byte) string {
 	return s
 }
 
-// settingSpellings counts the tables named section and the assignments of
+// settingSpellings counts the spellings of section and the assignments of
 // section.key in data, matching names in any case as the decoder does, and
-// gives the section's spelling in a dotted key, or section when none has it.
-func settingSpellings(data []byte, section, key string) (tables, keys int, dotted string, err error) {
+// gives the section's name in a dotted key, or section when none has it.
+func settingSpellings(data []byte, section, key string) (sections, keys int, dotted string, err error) {
 	var p unstable.Parser
 	p.Reset(data)
 	table := ""
 	dotted = section
+	spellings := map[string]bool{}
 	for p.NextExpression() {
 		n := p.Expression()
 		names := nodeKeys(n)
@@ -102,7 +104,7 @@ func settingSpellings(data []byte, section, key string) (tables, keys int, dotte
 		case unstable.Table, unstable.ArrayTable:
 			table = strings.Join(names, ".")
 			if n.Kind == unstable.Table && len(names) == 1 && strings.EqualFold(table, section) {
-				tables++
+				spellings[table] = true
 			}
 			if n.Kind == unstable.ArrayTable {
 				table = "[]" + table
@@ -113,11 +115,12 @@ func settingSpellings(data []byte, section, key string) (tables, keys int, dotte
 				keys++
 			case table == "" && len(names) == 2 && strings.EqualFold(names[0], section):
 				dotted = names[0]
+				spellings[names[0]] = true
 				if strings.EqualFold(names[1], key) {
 					keys++
 				}
 			case table == "" && len(names) == 1 && strings.EqualFold(names[0], section) && n.Value().Kind == unstable.InlineTable:
-				tables++
+				spellings[names[0]] = true
 				for child := n.Value().Child(); child != nil; child = child.Next() {
 					if childKeys := nodeKeys(child); child.Kind == unstable.KeyValue && len(childKeys) == 1 && strings.EqualFold(childKeys[0], key) {
 						keys++
@@ -126,17 +129,27 @@ func settingSpellings(data []byte, section, key string) (tables, keys int, dotte
 			}
 		}
 	}
-	return tables, keys, dotted, p.Error()
+	return len(spellings), keys, dotted, p.Error()
+}
+
+// tomlKey writes name as a TOML key, quoted unless it is a bare key.
+func tomlKey(name string) string {
+	for _, r := range name {
+		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+			return strconv.Quote(name)
+		}
+	}
+	return name
 }
 
 func patchSetting(data []byte, section, key, value string) ([]byte, error) {
-	tables, assignments, dottedSection, err := settingSpellings(data, section, key)
+	sections, assignments, dottedSection, err := settingSpellings(data, section, key)
 	if err != nil {
 		return nil, err
 	}
 	// The decoder reads one of several spellings, so editing another could
 	// save a value that never loads.
-	if tables > 1 {
+	if sections > 1 {
 		return nil, fmt.Errorf("%s appears more than once with different capitalization; keep one", section)
 	}
 	if assignments > 1 {
@@ -203,7 +216,7 @@ func patchSetting(data []byte, section, key, value string) ([]byte, error) {
 		return spliceSetting(data, insert, insert, settingNewlines(line, data)), nil
 	}
 	if dotted {
-		line = dottedSection + "." + line
+		line = tomlKey(dottedSection) + "." + line
 		if rootEnd > 0 && data[rootEnd-1] != '\n' {
 			line = "\n" + line
 		}

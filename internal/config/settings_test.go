@@ -204,3 +204,28 @@ func TestSettingsSaveRefusesAKeySpelledTwice(t *testing.T) {
 		assert.Equal(t, original, data)
 	}
 }
+
+func TestSettingsSaveRefusesMixedSectionSpellings(t *testing.T) {
+	original := []byte("version = 1\nKEYS.cycle_preview_mode = 'alt+p'\n[keys]\n")
+	for range 20 {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		require.NoError(t, os.WriteFile(path, original, 0600))
+		doc, err := OpenSettings(LoadOptions{Path: path})
+		require.NoError(t, err, "the decoder accepts both spellings")
+		require.ErrorContains(t, doc.Save(map[string]any{"keys.open_settings": "f4"}), "more than once")
+		data, err := os.ReadFile(path) //nolint:gosec // Test-owned temporary file.
+		require.NoError(t, err)
+		assert.Equal(t, original, data)
+	}
+}
+
+func TestSettingsSaveQuotesADottedSectionThatNeedsIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte("version = 1\n\"KEYS\".cycle_preview_mode = 'alt+p'\n"), 0600))
+	doc, err := OpenSettings(LoadOptions{Path: path})
+	require.NoError(t, err, "the decoder accepts the Kelvin sign as k")
+	require.NoError(t, doc.Save(map[string]any{"keys.open_settings": "f4"}))
+	cfg, _, err := Load(LoadOptions{Path: path})
+	require.NoError(t, err)
+	assert.Equal(t, "f4", cfg.Keys.OpenSettings)
+}
