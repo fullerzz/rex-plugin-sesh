@@ -87,7 +87,61 @@ func settingNewlines(s string, data []byte) string {
 	return s
 }
 
+// settingSpellings counts the tables named section and the assignments of
+// section.key in data, matching names in any case as the decoder does, and
+// gives the section's spelling in a dotted key, or section when none has it.
+func settingSpellings(data []byte, section, key string) (tables, keys int, dotted string, err error) {
+	var p unstable.Parser
+	p.Reset(data)
+	table := ""
+	dotted = section
+	for p.NextExpression() {
+		n := p.Expression()
+		names := nodeKeys(n)
+		switch n.Kind {
+		case unstable.Table, unstable.ArrayTable:
+			table = strings.Join(names, ".")
+			if n.Kind == unstable.Table && len(names) == 1 && strings.EqualFold(table, section) {
+				tables++
+			}
+			if n.Kind == unstable.ArrayTable {
+				table = "[]" + table
+			}
+		case unstable.KeyValue:
+			switch {
+			case strings.EqualFold(table, section) && len(names) == 1 && strings.EqualFold(names[0], key):
+				keys++
+			case table == "" && len(names) == 2 && strings.EqualFold(names[0], section):
+				dotted = names[0]
+				if strings.EqualFold(names[1], key) {
+					keys++
+				}
+			case table == "" && len(names) == 1 && strings.EqualFold(names[0], section) && n.Value().Kind == unstable.InlineTable:
+				tables++
+				for child := n.Value().Child(); child != nil; child = child.Next() {
+					if childKeys := nodeKeys(child); child.Kind == unstable.KeyValue && len(childKeys) == 1 && strings.EqualFold(childKeys[0], key) {
+						keys++
+					}
+				}
+			}
+		}
+	}
+	return tables, keys, dotted, p.Error()
+}
+
 func patchSetting(data []byte, section, key, value string) ([]byte, error) {
+	tables, assignments, dottedSection, err := settingSpellings(data, section, key)
+	if err != nil {
+		return nil, err
+	}
+	// The decoder reads one of several spellings, so editing another could
+	// save a value that never loads.
+	if tables > 1 {
+		return nil, fmt.Errorf("%s appears more than once with different capitalization; keep one", section)
+	}
+	if assignments > 1 {
+		return nil, fmt.Errorf("%s.%s appears more than once with different capitalization; keep one", section, key)
+	}
 	var p unstable.Parser
 	p.KeepComments = true
 	p.Reset(data)
@@ -149,7 +203,7 @@ func patchSetting(data []byte, section, key, value string) ([]byte, error) {
 		return spliceSetting(data, insert, insert, settingNewlines(line, data)), nil
 	}
 	if dotted {
-		line = section + "." + line
+		line = dottedSection + "." + line
 		if rootEnd > 0 && data[rootEnd-1] != '\n' {
 			line = "\n" + line
 		}
