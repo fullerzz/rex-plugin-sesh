@@ -151,3 +151,26 @@ func TestSettingsSaveOpenSettingsKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "alt+s", cfg.Keys.OpenSettings)
 }
+
+func TestSettingsSaveKeepsTheFilesKeySpelling(t *testing.T) {
+	for _, body := range []string{
+		"version = 1\n[keys]\nOPEN_SETTINGS = \"f3\"\n",
+		"version = 1\n[Keys]\nOpen_Settings = \"f3\"\n",
+		"version = 1\nKEYS.OPEN_SETTINGS = \"f3\"\n",
+	} {
+		t.Run(body, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			require.NoError(t, os.WriteFile(path, []byte(body), 0600))
+			doc, err := OpenSettings(LoadOptions{Path: path})
+			require.NoError(t, err)
+			require.NoError(t, doc.Save(map[string]any{"keys.open_settings": "f4"}))
+			data, err := os.ReadFile(path) //nolint:gosec // Test-owned temporary file.
+			require.NoError(t, err)
+			assert.NotContains(t, string(data), "f3")
+			assert.NotContains(t, string(data), "open_settings", "the edit keeps the file's spelling")
+			cfg, _, err := Load(LoadOptions{Path: path})
+			require.NoError(t, err)
+			assert.Equal(t, "f4", cfg.Keys.OpenSettings)
+		})
+	}
+}

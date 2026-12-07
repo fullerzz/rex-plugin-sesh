@@ -190,8 +190,8 @@ func (d *SettingsDocument) Preview(changes map[string]any) ([]byte, error) {
 		if err := toml.Unmarshal(wantData, &want); err != nil {
 			return nil, err
 		}
-		section, ok := values[parts[0]].(map[string]any)
-		if !ok || !reflect.DeepEqual(section[parts[1]], want["value"]) {
+		section, ok := lookupFold(values, parts[0]).(map[string]any)
+		if !ok || !reflect.DeepEqual(lookupFold(section, parts[1]), want["value"]) {
 			return nil, fmt.Errorf("could not faithfully edit %s", key)
 		}
 	}
@@ -218,6 +218,17 @@ func serializedSettingValue(encoded []byte) (string, error) {
 		return "", errors.New("serialize setting value: missing value")
 	}
 	return strings.TrimSpace(string(encoded[start:end])), nil
+}
+
+// lookupFold is m's value for name in any case, as the config decoder
+// matches names.
+func lookupFold(m map[string]any, name string) any {
+	for key, value := range m {
+		if strings.EqualFold(key, name) {
+			return value
+		}
+	}
+	return nil
 }
 
 func editableSetting(key string) bool {

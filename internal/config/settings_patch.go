@@ -111,7 +111,7 @@ func patchSetting(data []byte, section, key, value string) ([]byte, error) {
 			if n.Kind == unstable.ArrayTable {
 				table = "[]" + table
 			}
-			if len(keys) == 1 && table == section {
+			if len(keys) == 1 && strings.EqualFold(table, section) {
 				end := bytes.IndexByte(data[first:], '\n')
 				insert = len(data)
 				if end >= 0 {
@@ -119,19 +119,20 @@ func patchSetting(data []byte, section, key, value string) ([]byte, error) {
 				}
 			}
 		case unstable.KeyValue:
-			if table == section && len(keys) == 1 && keys[0] == key {
+			// The decoder matches names in any case, so edit the line it reads.
+			if strings.EqualFold(table, section) && len(keys) == 1 && strings.EqualFold(keys[0], key) {
 				return patchValue(data, n, value), nil
 			}
 			if table != "" {
 				continue
 			}
-			if len(keys) == 2 && keys[0] == section {
+			if len(keys) == 2 && strings.EqualFold(keys[0], section) {
 				dotted = true
-				if keys[1] == key {
+				if strings.EqualFold(keys[1], key) {
 					return patchValue(data, n, value), nil
 				}
 			}
-			if len(keys) != 1 || keys[0] != section || n.Value().Kind != unstable.InlineTable {
+			if len(keys) != 1 || !strings.EqualFold(keys[0], section) || n.Value().Kind != unstable.InlineTable {
 				continue
 			}
 			return patchInlineSetting(data, n, key, value), nil
@@ -171,7 +172,7 @@ func patchInlineSetting(data []byte, n *unstable.Node, key, value string) []byte
 			continue
 		}
 		childKeys := nodeKeys(child)
-		if len(childKeys) == 1 && childKeys[0] == key {
+		if len(childKeys) == 1 && strings.EqualFold(childKeys[0], key) {
 			return patchValue(data, child, value)
 		}
 		last = child
