@@ -134,8 +134,11 @@ func settingSpellings(data []byte, section, key string) (sections, keys int, dot
 
 // tomlKey writes name as a TOML key, quoted unless it is a bare key.
 func tomlKey(name string) string {
+	bare := func(r rune) bool {
+		return r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '-'
+	}
 	for _, r := range name {
-		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+		if !bare(r) {
 			return strconv.Quote(name)
 		}
 	}
