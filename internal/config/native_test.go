@@ -84,7 +84,7 @@ tabs = ["git"]
 	require.NoError(t, err)
 	disable := true
 	want := Config{
-		Keys:           KeyConfig{CyclePreviewMode: "ctrl+o"},
+		Keys:           KeyConfig{CyclePreviewMode: "ctrl+o", OpenSettings: "f2"},
 		History:        HistoryConfig{LastWorkspaceLabel: "last"},
 		Cache:          true,
 		DirLength:      2,
@@ -590,7 +590,53 @@ func TestNativeCyclePreviewModeKeyValidation(t *testing.T) {
 	}
 }
 
-func TestCyclePreviewKeyNamesMatchBubbleTea(t *testing.T) {
+func TestNativeOpenSettingsKey(t *testing.T) {
+	for _, tc := range []struct{ name, keys, want string }{
+		{"omitted", "", "f2"},
+		{"custom", `open_settings = "alt+s"`, "alt+s"},
+		{"disabled", `open_settings = ""`, ""},
+		{"preview takes f2", `cycle_preview_mode = "f2"`, "ctrl+,"},
+		{"preview takes f2 beside an explicit key", "cycle_preview_mode = \"f2\"\nopen_settings = \"f3\"", "f3"},
+		{"both disabled", "cycle_preview_mode = \"\"\nopen_settings = \"\"", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := loadNative(t, "version = 1\n[keys]\n"+tc.keys+"\n")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, cfg.Keys.OpenSettings)
+		})
+	}
+}
+
+func TestNativeOpenSettingsKeyValidation(t *testing.T) {
+	for _, tc := range []struct{ name, keys string }{
+		{"unsupported", `open_settings = "ctrl-s"`},
+		{"default preview key", `open_settings = "ctrl+o"`},
+		{"same as preview key", "cycle_preview_mode = \"alt+p\"\nopen_settings = \"alt+p\""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := loadNative(t, "version = 1\n[keys]\n"+tc.keys+"\n")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "keys.open_settings")
+		})
+	}
+}
+
+func TestNativeKeysLeaveAKeyboardExit(t *testing.T) {
+	for _, keys := range []string{
+		"open_settings = \"ctrl+c\"\ncycle_preview_mode = \"esc\"",
+		"open_settings = \"esc\"\ncycle_preview_mode = \"ctrl+c\"",
+	} {
+		_, err := loadNative(t, "version = 1\n[keys]\n"+keys+"\n")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "keys")
+	}
+	for _, keys := range []string{`open_settings = "esc"`, `cycle_preview_mode = "ctrl+c"`} {
+		_, err := loadNative(t, "version = 1\n[keys]\n"+keys+"\n")
+		require.NoError(t, err, keys)
+	}
+}
+
+func TestKeyBindingNamesMatchBubbleTea(t *testing.T) {
 	codes := []rune{tea.KeyEnter, tea.KeyTab, tea.KeyBackspace, tea.KeyEscape, tea.KeySpace}
 	for code := tea.KeyUp; code <= tea.KeyIsoLevel5Shift; code++ {
 		codes = append(codes, code)
@@ -603,10 +649,10 @@ func TestCyclePreviewKeyNamesMatchBubbleTea(t *testing.T) {
 			// Shift-only printable spellings also arise from keypad events,
 			// but are rejected because ordinary typing reports the resulting text.
 			shiftedPrintable := mod == tea.ModShift && len([]rune(strings.TrimPrefix(binding, "shift+"))) == 1
-			require.Equal(t, !shiftedPrintable, validCyclePreviewKey(&binding), "Bubble Tea key %q", binding)
+			require.Equal(t, !shiftedPrintable, validKeyBinding(&binding), "Bubble Tea key %q", binding)
 		}
 	}
-	configuredNames := strings.Fields(cyclePreviewKeyNames)
+	configuredNames := strings.Fields(keyBindingNames)
 	for n := 1; n <= 63; n++ {
 		configuredNames = append(configuredNames, "f"+strconv.Itoa(n))
 	}

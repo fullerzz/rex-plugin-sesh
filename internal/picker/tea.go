@@ -156,7 +156,9 @@ type Options struct {
 
 type DisplayOptions struct {
 	// nil uses the default binding; an empty string disables cycling.
-	CyclePreviewModeKey            *string
+	CyclePreviewModeKey *string
+	// nil uses the default binding; an empty string disables the key.
+	OpenSettingsKey                *string
 	Context                        context.Context
 	Output                         io.Writer
 	Prompt                         string
@@ -260,6 +262,7 @@ type teaModel struct {
 	previewRequestID     uint64
 	panePreview          bool
 	cyclePreviewModeKey  string
+	openSettingsKey      string
 
 	defaultPreviewCommand   string
 	hidePath                bool
@@ -393,6 +396,7 @@ func newTeaModel(items []sessionmodel.Session, opts Options) teaModel {
 	if opts.CyclePreviewModeKey != nil {
 		cyclePreviewModeKey = *opts.CyclePreviewModeKey
 	}
+	openSettingsKey := config.OpenSettingsKey(opts.OpenSettingsKey, cyclePreviewModeKey)
 	m := teaModel{
 		ui:                    bloom.New(),
 		toast:                 anim.NewPresence(),
@@ -413,6 +417,7 @@ func newTeaModel(items []sessionmodel.Session, opts Options) teaModel {
 		hidePreview:           opts.HidePreview,
 		panePreview:           opts.PreviewMode == "pane",
 		cyclePreviewModeKey:   cyclePreviewModeKey,
+		openSettingsKey:       openSettingsKey,
 		showIcons:             opts.ShowIcons,
 		replaceWorktreeIcon:   !opts.DisableWorktreeIconReplacement,
 		hideLastWorkspace:     opts.HideLastWorkspace,
@@ -877,6 +882,7 @@ func (m teaModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.previewKey = ""
 		return m.refreshPreview()
 	}
+	// Keep pickerKeys in step with the cases below.
 	switch key.String() {
 	case "ctrl+c", "esc":
 		if m.closingSessionID != "" {
@@ -930,6 +936,14 @@ func (m teaModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // busy reports a close or switch in flight, whose result the picker awaits.
+// pickerKeys are the keys the picker's own key switch in update handles.
+var pickerKeys = map[string]bool{
+	"ctrl+c": true, "esc": true, "enter": true,
+	"up": true, "ctrl+p": true, "ctrl+k": true,
+	"down": true, "ctrl+n": true, "ctrl+j": true,
+	"ctrl+u": true, "ctrl+r": true, "ctrl+x": true, "right": true,
+}
+
 func (m teaModel) busy() bool {
 	return m.closingSessionID != "" || m.switchingKey != ""
 }
@@ -1096,7 +1110,58 @@ func (m teaModel) View() tea.View {
 	return view
 }
 
+// settingsWord is the footer's settings link.
+const settingsWord = "settings"
+
 func (m teaModel) footerText() string {
+	if status := m.footerStatus(); status != "" {
+		return status
+	}
+	help := m.keyHelp()
+	if m.backend == nil {
+		return helpStyle.Render(help)
+	}
+	prefix := ""
+	if key := m.settingsKey(); key != "" {
+		prefix = helpStyle.Render(key + " ")
+	}
+	return prefix + helpStyle.Underline(true).Render(settingsWord) + helpStyle.Render(" · "+help)
+}
+
+// keyHelp lists the picker's main keys, leaving out each key that the
+// settings or preview binding takes first, or naming another key that still
+// does the same.
+func (m teaModel) keyHelp() string {
+	taken := func(key string) bool {
+		// Without a backend the settings key reaches the picker's own keys.
+		return (m.backend != nil && key == m.settingsKey()) || key == m.cyclePreviewModeKey
+	}
+	var items []string
+	add := func(item string, keys ...string) {
+		for _, key := range keys {
+			if !taken(key) {
+				items = append(items, key+item)
+				return
+			}
+		}
+	}
+	add(" select", "enter")
+	if !taken("ctrl+j") && !taken("ctrl+k") {
+		items = append(items, "ctrl+j/k")
+	} else {
+		add("", "ctrl+j", "ctrl+k")
+	}
+	add(" "+sortLabel(m.workspaceSort), "ctrl+r")
+	if !m.disableClose {
+		add(" close", "ctrl+x")
+	}
+	add(" exit", "esc", "ctrl+c")
+	return strings.Join(items, " · ")
+}
+
+// footerStatus is what the footer says in place of the keybind help, or ""
+// while it shows the help.
+func (m teaModel) footerStatus() string {
 	if !m.previewShown() && m.closingSessionID != "" {
 		status := "Closing session..."
 		if m.quitAfterWorkspaceClose {
@@ -1114,14 +1179,19 @@ func (m teaModel) footerText() string {
 		}
 		return helpStyle.Render(verb + m.pendingChoice.DisplayName() + "…")
 	}
-	help := fmt.Sprintf("enter select · ctrl+j/k · ctrl+r %s · ctrl+x close · esc exit", sortLabel(m.workspaceSort))
-	if m.disableClose {
-		help = fmt.Sprintf("enter select · ctrl+j/k · ctrl+r %s · esc exit", sortLabel(m.workspaceSort))
+	return ""
+}
+
+// settingsLinkStart is the footer cell where the settings link starts, and
+// whether the footer shows the link.
+func (m teaModel) settingsLinkStart() (int, bool) {
+	if m.backend == nil || m.footerStatus() != "" {
+		return 0, false
 	}
-	if m.backend != nil {
-		help = m.settingsKey() + " settings · " + help
+	if key := m.settingsKey(); key != "" {
+		return lipgloss.Width(key + " "), true
 	}
-	return helpStyle.Render(help)
+	return 0, true
 }
 
 // rexSessionRefs lists the Ref of each Rex session in items, in order.

@@ -22,6 +22,39 @@ const NativeVersion = 1
 type nativeKeys struct {
 	// nil keeps the default; an explicit empty string disables cycling.
 	CyclePreviewMode *string `toml:"cycle_preview_mode,omitempty"`
+	// nil keeps the default; an explicit empty string disables the key, and
+	// the footer's settings link still opens the editor.
+	OpenSettings *string `toml:"open_settings,omitempty"`
+}
+
+// OpenSettingsKey is the key that opens settings, given open_settings (nil
+// when unset) and the preview key. An unset key that the preview key takes
+// moves to ctrl+, as it did before the settings key was configurable.
+func OpenSettingsKey(configured *string, cyclePreview string) string {
+	if configured != nil {
+		return *configured
+	}
+	if key := Default().Keys.OpenSettings; key != cyclePreview {
+		return key
+	}
+	return "ctrl+,"
+}
+
+const unsupportedKeyFormat = "unsupported key %q; use Bubble Tea key names such as ctrl+o, alt+p, or f2, or an empty string to disable; for shifted printable keys use the resulting character (e.g. P instead of shift+p), and with other modifiers use the unshifted base key (e.g. ctrl+shift+p or alt+shift+/)"
+
+// keysTakeBothExits reports whether the two keys take both of the picker's
+// exit keys, leaving no key to close it.
+func keysTakeBothExits(a, b string) bool {
+	return (a == "esc" && b == "ctrl+c") || (a == "ctrl+c" && b == "esc")
+}
+
+// cyclePreviewKey is the preview key this document gives, its default when
+// it sets none.
+func (n nativeConfig) cyclePreviewKey() string {
+	if n.Keys.CyclePreviewMode != nil {
+		return *n.Keys.CyclePreviewMode
+	}
+	return Default().Keys.CyclePreviewMode
 }
 
 type nativeConfig struct {
@@ -203,8 +236,17 @@ func (n nativeConfig) validate(path string) error {
 	if mode := n.Picker.PreviewMode; mode != "" && mode != "command" && mode != "pane" {
 		return fail("picker.preview_mode", "must be \"command\" or \"pane\", got %q", mode)
 	}
-	if binding := n.Keys.CyclePreviewMode; !validCyclePreviewKey(binding) {
-		return fail("keys.cycle_preview_mode", "unsupported key %q; use Bubble Tea key names such as ctrl+o, alt+p, or f2, or an empty string to disable; for shifted printable keys use the resulting character (e.g. P instead of shift+p), and with other modifiers use the unshifted base key (e.g. ctrl+shift+p or alt+shift+/)", *binding)
+	if binding := n.Keys.CyclePreviewMode; !validKeyBinding(binding) {
+		return fail("keys.cycle_preview_mode", unsupportedKeyFormat, *binding)
+	}
+	if binding := n.Keys.OpenSettings; !validKeyBinding(binding) {
+		return fail("keys.open_settings", unsupportedKeyFormat, *binding)
+	}
+	if open := n.Keys.OpenSettings; open != nil && *open != "" && *open == n.cyclePreviewKey() {
+		return fail("keys.open_settings", "%q is also keys.cycle_preview_mode; choose a different key for one of them", *open)
+	}
+	if preview := n.cyclePreviewKey(); keysTakeBothExits(preview, OpenSettingsKey(n.Keys.OpenSettings, preview)) {
+		return fail("keys", "cycle_preview_mode and open_settings take both esc and ctrl+c; leave one of them to close the picker")
 	}
 	seenSources := map[string]bool{}
 	for _, s := range n.List.SourceOrder {
@@ -427,9 +469,8 @@ func (p nativePane) validateWait(tab string, fail func(key, format string, args 
 // runtime Config so downstream consumers see the same shape as legacy loads.
 func (n nativeConfig) apply(cfg *Config) {
 	cfg.History.LastWorkspaceLabel = n.History.LastWorkspaceLabel
-	if n.Keys.CyclePreviewMode != nil {
-		cfg.Keys.CyclePreviewMode = *n.Keys.CyclePreviewMode
-	}
+	cfg.Keys.CyclePreviewMode = n.cyclePreviewKey()
+	cfg.Keys.OpenSettings = OpenSettingsKey(n.Keys.OpenSettings, cfg.Keys.CyclePreviewMode)
 	cfg.Cache = n.List.Cache
 	cfg.Blacklist = n.List.Blacklist
 	if len(n.List.SourceOrder) > 0 {
@@ -513,8 +554,8 @@ func (n nativeConfig) apply(cfg *Config) {
 }
 
 // Keep UI dependencies out of config: their initialization runs in every
-// non-UI consumer too. TestCyclePreviewKeyNamesMatchBubbleTea checks this list.
-const cyclePreviewKeyNames = `enter tab backspace esc space up down left right
+// non-UI consumer too. TestKeyBindingNamesMatchBubbleTea checks this list.
+const keyBindingNames = `enter tab backspace esc space up down left right
 begin find insert delete select pgup pgdown home end equal mul plus comma minus
 period div sep capslock scrolllock numlock printscreen pause menu mediaplay
 mediapause mediaplaypause mediareverse mediastop mediafastforward mediarewind
@@ -522,7 +563,7 @@ medianext mediaprev mediarecord lowervol raisevol mute leftshift leftalt leftctr
 leftsuper lefthyper leftmeta rightshift rightalt rightctrl rightsuper righthyper
 rightmeta isolevel3shift isolevel5shift`
 
-func validCyclePreviewKey(configured *string) bool {
+func validKeyBinding(configured *string) bool {
 	if configured == nil || *configured == "" {
 		return true
 	}
@@ -552,7 +593,7 @@ func validCyclePreviewKey(configured *string) bool {
 			return n >= 1 && n <= 63 && strconv.Itoa(n) == number
 		}
 	}
-	for _, key := range strings.Fields(cyclePreviewKeyNames) {
+	for _, key := range strings.Fields(keyBindingNames) {
 		if name == key {
 			return true
 		}

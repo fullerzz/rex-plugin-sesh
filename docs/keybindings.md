@@ -10,7 +10,9 @@ key that opens the picker, see [Rex setup](rex-app.md#bind-a-key).
 The picker runs in a Rex terminal, so the Rex app sees each key first. If your
 Rex config binds a key that the picker uses, the app takes it, and the picker
 never sees it. For example, a config that binds ++f2++ hides the picker's
-settings key. Run `rex-sesh config edit` to open the settings editor instead.
+settings key. Click **settings** in the footer, set
+[`keys.open_settings`](config/picker.md#keys) to another key, or run
+`rex-sesh config edit` to open the settings editor instead.
 
 ## Native picker controls
 
@@ -25,7 +27,7 @@ settings key. Run `rex-sesh config edit` to open the settings editor instead.
 | ++ctrl+v++ | Paste into the filter. |
 | ++ctrl+r++ | Cycle the order of the Rex sessions: `rex order`, `recent`, `agent`. |
 | ++ctrl+o++ | Switch between the command preview and the pane preview. This is the default of [`keys.cycle_preview_mode`](config/picker.md), which changes or turns off the key. |
-| ++f2++ | Open the settings editor. When `keys.cycle_preview_mode` is `f2`, this key is **Ctrl+,** instead. |
+| ++f2++ | Open the settings editor. This is the default of [`keys.open_settings`](config/picker.md#keys), which changes or turns off the key. When `keys.cycle_preview_mode` is `f2` and `keys.open_settings` is unset, this key is **Ctrl+,** instead. |
 | ++ctrl+x++ | Not supported. rex-sesh can't close sessions, so the picker refuses the key. |
 
 Typing updates the filter, even when the list is focused. Any key that isn't in
@@ -36,6 +38,7 @@ is set.
 
 The footer lists the main keys and the current order, for example
 `f2 settings · enter select · ctrl+j/k · ctrl+r rex order · esc exit`.
+Click the underlined **settings** to open the settings editor.
 
 ### While a switch runs
 
@@ -106,8 +109,8 @@ its box shows a scrollbar on the box's right border.
 
 ## Settings controls
 
-Press ++f2++ in the picker, or run `rex-sesh config edit`, to open the settings
-editor. Opened from the picker, it returns to the picker when you leave it, and
+Press ++f2++ or click **settings** in the picker's footer, or run
+`rex-sesh config edit`, to open the settings editor. Opened from the picker, it returns to the picker when you leave it, and
 the picker reloads with any settings you saved.
 
 | Key | Action |

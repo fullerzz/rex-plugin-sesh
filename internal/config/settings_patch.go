@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2/unstable"
@@ -87,7 +88,76 @@ func settingNewlines(s string, data []byte) string {
 	return s
 }
 
+// settingSpellings counts the spellings of section and the assignments of
+// section.key in data, matching names in any case as the decoder does, and
+// gives the section's name in a dotted key, or section when none has it.
+func settingSpellings(data []byte, section, key string) (sections, keys int, dotted string, err error) {
+	var p unstable.Parser
+	p.Reset(data)
+	table := ""
+	dotted = section
+	spellings := map[string]bool{}
+	for p.NextExpression() {
+		n := p.Expression()
+		names := nodeKeys(n)
+		switch n.Kind {
+		case unstable.Table, unstable.ArrayTable:
+			table = strings.Join(names, ".")
+			if n.Kind == unstable.Table && len(names) == 1 && strings.EqualFold(table, section) {
+				spellings[table] = true
+			}
+			if n.Kind == unstable.ArrayTable {
+				table = "[]" + table
+			}
+		case unstable.KeyValue:
+			switch {
+			case strings.EqualFold(table, section) && len(names) == 1 && strings.EqualFold(names[0], key):
+				keys++
+			case table == "" && len(names) == 2 && strings.EqualFold(names[0], section):
+				dotted = names[0]
+				spellings[names[0]] = true
+				if strings.EqualFold(names[1], key) {
+					keys++
+				}
+			case table == "" && len(names) == 1 && strings.EqualFold(names[0], section) && n.Value().Kind == unstable.InlineTable:
+				spellings[names[0]] = true
+				for child := n.Value().Child(); child != nil; child = child.Next() {
+					if childKeys := nodeKeys(child); child.Kind == unstable.KeyValue && len(childKeys) == 1 && strings.EqualFold(childKeys[0], key) {
+						keys++
+					}
+				}
+			}
+		}
+	}
+	return len(spellings), keys, dotted, p.Error()
+}
+
+// tomlKey writes name as a TOML key, quoted unless it is a bare key.
+func tomlKey(name string) string {
+	bare := func(r rune) bool {
+		return r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '-'
+	}
+	for _, r := range name {
+		if !bare(r) {
+			return strconv.Quote(name)
+		}
+	}
+	return name
+}
+
 func patchSetting(data []byte, section, key, value string) ([]byte, error) {
+	sections, assignments, dottedSection, err := settingSpellings(data, section, key)
+	if err != nil {
+		return nil, err
+	}
+	// The decoder reads one of several spellings, so editing another could
+	// save a value that never loads.
+	if sections > 1 {
+		return nil, fmt.Errorf("%s appears more than once with different capitalization; keep one", section)
+	}
+	if assignments > 1 {
+		return nil, fmt.Errorf("%s.%s appears more than once with different capitalization; keep one", section, key)
+	}
 	var p unstable.Parser
 	p.KeepComments = true
 	p.Reset(data)
@@ -111,7 +181,7 @@ func patchSetting(data []byte, section, key, value string) ([]byte, error) {
 			if n.Kind == unstable.ArrayTable {
 				table = "[]" + table
 			}
-			if len(keys) == 1 && table == section {
+			if len(keys) == 1 && strings.EqualFold(table, section) {
 				end := bytes.IndexByte(data[first:], '\n')
 				insert = len(data)
 				if end >= 0 {
@@ -119,19 +189,20 @@ func patchSetting(data []byte, section, key, value string) ([]byte, error) {
 				}
 			}
 		case unstable.KeyValue:
-			if table == section && len(keys) == 1 && keys[0] == key {
+			// The decoder matches names in any case, so edit the line it reads.
+			if strings.EqualFold(table, section) && len(keys) == 1 && strings.EqualFold(keys[0], key) {
 				return patchValue(data, n, value), nil
 			}
 			if table != "" {
 				continue
 			}
-			if len(keys) == 2 && keys[0] == section {
+			if len(keys) == 2 && strings.EqualFold(keys[0], section) {
 				dotted = true
-				if keys[1] == key {
+				if strings.EqualFold(keys[1], key) {
 					return patchValue(data, n, value), nil
 				}
 			}
-			if len(keys) != 1 || keys[0] != section || n.Value().Kind != unstable.InlineTable {
+			if len(keys) != 1 || !strings.EqualFold(keys[0], section) || n.Value().Kind != unstable.InlineTable {
 				continue
 			}
 			return patchInlineSetting(data, n, key, value), nil
@@ -148,7 +219,7 @@ func patchSetting(data []byte, section, key, value string) ([]byte, error) {
 		return spliceSetting(data, insert, insert, settingNewlines(line, data)), nil
 	}
 	if dotted {
-		line = section + "." + line
+		line = tomlKey(dottedSection) + "." + line
 		if rootEnd > 0 && data[rootEnd-1] != '\n' {
 			line = "\n" + line
 		}
@@ -171,7 +242,7 @@ func patchInlineSetting(data []byte, n *unstable.Node, key, value string) []byte
 			continue
 		}
 		childKeys := nodeKeys(child)
-		if len(childKeys) == 1 && childKeys[0] == key {
+		if len(childKeys) == 1 && strings.EqualFold(childKeys[0], key) {
 			return patchValue(data, child, value)
 		}
 		last = child

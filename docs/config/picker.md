@@ -113,6 +113,7 @@ picker's other keys.
 ```toml
 [keys]
 cycle_preview_mode = "alt+p" # default: "ctrl+o"; "" turns the key off
+open_settings = "alt+s"      # default: "f2"; "" turns the key off
 ```
 
 `cycle_preview_mode` is the key that switches between command and pane
@@ -120,9 +121,20 @@ previews. It takes precedence over the picker's other keys, so choose one the
 picker doesn't use. An empty value turns the key off and hides its hint;
 `preview_mode` still sets the preview the picker opens with.
 
-If you set it to `"f2"`, the settings editor moves to `ctrl+,`. The Rex app
-takes any key your Rex config binds before the picker sees it, so check
-`rex keymap` before you choose one. This table doesn't configure fzf.
+`open_settings` is the key that opens the settings editor. It also takes
+precedence over the picker's other keys, but not over `cycle_preview_mode`:
+the two must differ. An empty value turns the key off; clicking **settings** in
+the footer still opens the editor. The footer leaves out any picker key that
+either binding takes, and shows `ctrl+c exit` when one takes `esc`. The two
+keys can't take both `esc` and `ctrl+c`, so one of them still closes the
+picker.
+
+If you set `cycle_preview_mode` to `"f2"` and leave `open_settings` unset, the
+settings editor moves to `ctrl+,`. The settings editor shows the key that
+results: while `open_settings` is unset, its row follows the preview key you
+enter, and a key you enter there is saved as `open_settings`. The Rex app takes any key your Rex config
+binds before the picker sees it, so check `rex keymap` before you choose one.
+This table doesn't configure fzf.
 
 ??? info "Key syntax"
 

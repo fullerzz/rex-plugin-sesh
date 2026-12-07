@@ -596,6 +596,16 @@ func TestPickerOptionsPropagateCyclePreviewModeKey(t *testing.T) {
 	}
 }
 
+func TestPickerOptionsPropagateOpenSettingsKey(t *testing.T) {
+	for _, binding := range []string{"f2", "alt+s", ""} {
+		cfg := config.Default()
+		cfg.Keys.OpenSettings = binding
+		opts := pickerOptionsFromConfig(context.Background(), io.Discard, cfg)
+		require.NotNil(t, opts.OpenSettingsKey)
+		assert.Equal(t, binding, *opts.OpenSettingsKey)
+	}
+}
+
 func TestPickerOptionsPropagatePathVisibility(t *testing.T) {
 	cfg := config.Default()
 	require.False(t, pickerOptionsFromConfig(context.Background(), io.Discard, cfg).HidePath)

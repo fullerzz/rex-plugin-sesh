@@ -90,8 +90,9 @@ Then run `rex config check && rex config reload` again.
 
 If your Rex config binds a key that the picker uses, the Rex app takes the key
 first, and the picker never sees it. For example, a config that binds ++f2++
-hides the picker's settings key. Run `rex-sesh config edit` to open the
-settings editor instead. `rex keymap` lists what each key does. See
+hides the picker's settings key. Click **settings** in the picker's footer, set
+[`keys.open_settings`](config/picker.md#keys) to another key, or run
+`rex-sesh config edit` to open the settings editor instead. `rex keymap` lists what each key does. See
 [Keybindings](keybindings.md) for the picker's keys.
 
 ## Open the picker without a key

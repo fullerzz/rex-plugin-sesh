@@ -132,3 +132,100 @@ func TestSettingsSavePreservesPaneLayouts(t *testing.T) {
 	require.Len(t, cfg.WindowConfigs, 1)
 	assert.Len(t, cfg.WindowConfigs[0].Panes, 2)
 }
+
+func TestSettingsSaveOpenSettingsKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	original := []byte("version = 1\n")
+	require.NoError(t, os.WriteFile(path, original, 0600))
+	doc, err := OpenSettings(LoadOptions{Path: path})
+	require.NoError(t, err)
+
+	err = doc.Save(map[string]any{"keys.open_settings": "ctrl+o"})
+	require.ErrorContains(t, err, "keys.open_settings")
+	data, err := os.ReadFile(path) //nolint:gosec // Test-owned temporary file.
+	require.NoError(t, err)
+	assert.Equal(t, original, data, "a refused key leaves the file alone")
+
+	require.NoError(t, doc.Save(map[string]any{"keys.open_settings": "alt+s"}))
+	cfg, _, err := Load(LoadOptions{Path: path})
+	require.NoError(t, err)
+	assert.Equal(t, "alt+s", cfg.Keys.OpenSettings)
+}
+
+func TestSettingsSaveKeepsTheFilesKeySpelling(t *testing.T) {
+	for _, body := range []string{
+		"version = 1\n[keys]\nOPEN_SETTINGS = \"f3\"\n",
+		"version = 1\n[Keys]\nOpen_Settings = \"f3\"\n",
+		"version = 1\nKEYS.OPEN_SETTINGS = \"f3\"\n",
+	} {
+		t.Run(body, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			require.NoError(t, os.WriteFile(path, []byte(body), 0600))
+			doc, err := OpenSettings(LoadOptions{Path: path})
+			require.NoError(t, err)
+			require.NoError(t, doc.Save(map[string]any{"keys.open_settings": "f4"}))
+			data, err := os.ReadFile(path) //nolint:gosec // Test-owned temporary file.
+			require.NoError(t, err)
+			assert.NotContains(t, string(data), "f3")
+			assert.NotContains(t, string(data), "open_settings", "the edit keeps the file's spelling")
+			cfg, _, err := Load(LoadOptions{Path: path})
+			require.NoError(t, err)
+			assert.Equal(t, "f4", cfg.Keys.OpenSettings)
+		})
+	}
+}
+
+func TestSettingsSaveInsertsUnderTheDottedSpelling(t *testing.T) {
+	for range 20 {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		require.NoError(t, os.WriteFile(path, []byte("version = 1\nKEYS.cycle_preview_mode = 'alt+p'\n"), 0600))
+		doc, err := OpenSettings(LoadOptions{Path: path})
+		require.NoError(t, err)
+		require.NoError(t, doc.Save(map[string]any{"keys.open_settings": "f4"}))
+		data, err := os.ReadFile(path) //nolint:gosec // Test-owned temporary file.
+		require.NoError(t, err)
+		assert.Contains(t, string(data), "KEYS.open_settings = 'f4'")
+		cfg, _, err := Load(LoadOptions{Path: path})
+		require.NoError(t, err)
+		assert.Equal(t, "f4", cfg.Keys.OpenSettings)
+	}
+}
+
+func TestSettingsSaveRefusesAKeySpelledTwice(t *testing.T) {
+	original := []byte("version = 1\n[keys]\nOPEN_SETTINGS = 'f5'\nopen_settings = 'f3'\n")
+	for range 20 {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		require.NoError(t, os.WriteFile(path, original, 0600))
+		doc, err := OpenSettings(LoadOptions{Path: path})
+		require.NoError(t, err, "the decoder accepts both spellings")
+		require.ErrorContains(t, doc.Save(map[string]any{"keys.open_settings": "f4"}), "more than once")
+		data, err := os.ReadFile(path) //nolint:gosec // Test-owned temporary file.
+		require.NoError(t, err)
+		assert.Equal(t, original, data)
+	}
+}
+
+func TestSettingsSaveRefusesMixedSectionSpellings(t *testing.T) {
+	original := []byte("version = 1\nKEYS.cycle_preview_mode = 'alt+p'\n[keys]\n")
+	for range 20 {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		require.NoError(t, os.WriteFile(path, original, 0600))
+		doc, err := OpenSettings(LoadOptions{Path: path})
+		require.NoError(t, err, "the decoder accepts both spellings")
+		require.ErrorContains(t, doc.Save(map[string]any{"keys.open_settings": "f4"}), "more than once")
+		data, err := os.ReadFile(path) //nolint:gosec // Test-owned temporary file.
+		require.NoError(t, err)
+		assert.Equal(t, original, data)
+	}
+}
+
+func TestSettingsSaveQuotesADottedSectionThatNeedsIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte("version = 1\n\"KEYS\".cycle_preview_mode = 'alt+p'\n"), 0600))
+	doc, err := OpenSettings(LoadOptions{Path: path})
+	require.NoError(t, err, "the decoder accepts the Kelvin sign as k")
+	require.NoError(t, doc.Save(map[string]any{"keys.open_settings": "f4"}))
+	cfg, _, err := Load(LoadOptions{Path: path})
+	require.NoError(t, err)
+	assert.Equal(t, "f4", cfg.Keys.OpenSettings)
+}

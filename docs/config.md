@@ -107,9 +107,9 @@ one. If `REX_SESH_CONFIG` names a missing file, it fails instead. See
 
 ## Settings editor
 
-Press `f2` in the picker to edit settings. If `keys.cycle_preview_mode` is
-`"f2"`, the settings key is `ctrl+,` instead. To edit settings without the
-picker, run:
+Press `f2` or click **settings** in the picker's footer to edit settings.
+`keys.open_settings` changes the key; see [`[keys]`](config/picker.md#keys). To
+edit settings without the picker, run:
 
 ```bash
 rex-sesh config edit
@@ -120,8 +120,9 @@ Add `--config PATH` to edit a particular file.
 !!! note "When Rex takes `f2`"
 
     The Rex app handles keys that your Rex config binds before the picker sees
-    them. If your `init.lua` binds `f2`, the picker never receives it. Run
-    `rex-sesh config edit` instead. `rex keymap` shows what each key does.
+    them. If your `init.lua` binds `f2`, the picker never receives it. Click
+    **settings** in the footer, set `keys.open_settings` to another key, or run
+    `rex-sesh config edit`. `rex keymap` shows what each key does.
 
 The editor covers the `[picker]`, `[list]`, `[naming]`, `[keys]` and
 `[workspace_defaults]` settings. Edit `[[workspace]]`, `[[rule]]`, `[[tab]]`
