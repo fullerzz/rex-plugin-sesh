@@ -28,6 +28,7 @@ that `rex-sesh list --json` or `rex-sesh picker --json` prints.
 | `show_path` | `true` | Show the path column when there is room. Paths still match your filter when the column is hidden. |
 | `show_preview` | `true` | Show the preview. `false` gives the list the whole width, runs no preview commands, and turns off the preview key. |
 | `preview_mode` | `"command"` | The preview the picker opens with: `command` or `pane`. See [Preview controls](#preview-controls). |
+| `intro` | `"reveal-unfold"` | The animation the picker opens with, or `"none"` to open at once. See [Launch animation](#launch-animation). |
 | `prioritize_home` | `true` | Put your home directory first when the filter is exactly `home`. See [Search ranking](#search-ranking). |
 | `separator_aware` | `false` | Treat `-`, `_`, `/` and `.` as spaces when matching your filter. |
 | `prompt` | `"Sesh> "` | The filter prompt. Empty uses the default. |
@@ -107,6 +108,35 @@ preview title shows the key. See [`[keys]`](#keys) to change it.
 Drag the divider between the list and the preview to resize it. The new width
 lasts until the picker closes. See [Keybindings](../keybindings.md) for the
 picker's other keys.
+
+### Launch animation
+
+The picker opens with a short animation. Pressing any key ends it at once, and
+the key still reaches the filter, so you can open the picker and type without
+waiting. `intro` picks the animation:
+
+| `intro` | Length | How the picker opens |
+| --- | --- | --- |
+| `reveal-unfold` (default) | 240 ms | Splits open from its middle row, like a CRT turning on. |
+| `reveal-cascade` | 280 ms | Rows fade in from the top, one after another. |
+| `glyph-decode` | 320 ms | The boxes fade in, and each line of text decodes from the left. |
+| `glyph-shade` | 280 ms | The whole picker dithers in from the top, through `░`, `▒` and `▓`. |
+| `glyph-compose` | 400 ms | The filter types itself, the list decodes, and the preview shades in. |
+| `border-trace` | 420 ms | Each box draws its border from the top-left corner around, then fills in. |
+| `border-corners` | 340 ms | The corners of each box appear first, then the sides join up. |
+| `custom-bloom` | 420 ms | A tinted picker appears, and its real colors spread out from the filter. |
+| `custom-rim` | 360 ms | A lit edge sweeps in from the top-left corner and cools behind it. |
+| `custom-haze` | 380 ms | A soft glow of the picker sharpens into text. |
+| `motion-line` | 380 ms | A line spreads across the top, then the picker opens down from it. |
+
+```toml
+[picker]
+intro = "glyph-decode"
+```
+
+Set `intro = "none"` to open the picker with no animation.
+`REX_SESH_REDUCE_MOTION` turns it off too, along with the picker's
+[other animations](#cursor-and-status-indicators).
 
 ## `[keys]`
 
@@ -220,8 +250,9 @@ The picker reads these environment variables when it starts.
 | `gooey` | A slower block cursor with a long shaded trail and eased movement. |
 | `ghost` | A soft diamond cursor with a dotted, low-contrast trail. |
 
-Set `REX_SESH_REDUCE_MOTION=1` (or `true`) to turn off the cursor trail and the
-picker's other animations. The working spinner then stands still.
+Set `REX_SESH_REDUCE_MOTION=1` (or `true`) to turn off the cursor trail, the
+[launch animation](#launch-animation), and the picker's other animations. The
+working spinner then stands still.
 
 Each session row shows the most urgent status that programs in the session
 report to Rex. The picker refreshes statuses once a second.

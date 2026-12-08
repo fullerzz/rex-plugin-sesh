@@ -62,7 +62,7 @@ func (m teaModel) pickerTree() bloom.BoxNode {
 	case m.bodyRows() < panelFrameRows+1:
 		// A box would leave no row inside its border, so the rows go bare
 		// where the box's text would start, and the preview is dropped.
-		body = bloom.Box(lipgloss.NewStyle().PaddingLeft(smearInset), m.listBody(width-panelInset))
+		body = m.introPart(introList, bloom.Box(lipgloss.NewStyle().PaddingLeft(smearInset), m.listBody(width-panelInset)))
 	case m.hidePreview:
 		body = m.listBox(width)
 	case previewWidth > 0:
@@ -70,7 +70,7 @@ func (m teaModel) pickerTree() bloom.BoxNode {
 		// divider, so its rows keep their width, and the path its column.
 		body = bloom.Row(
 			bloom.Fixed(listWidth+2, m.listBox(listWidth+2)),
-			bloom.Fixed(1, dividerGrip{drag: on.Drag(m.dragDivider)}),
+			bloom.Fixed(1, dividerGrip{drag: on.Drag(m.dragDivider), bare: m.introEntersPanels()}),
 			bloom.Fixed(previewWidth, m.previewBox(previewWidth)),
 		)
 	default:
@@ -152,19 +152,25 @@ func (m teaModel) filterBox(width int) bloom.SlotNode {
 	if m.bodyRows() < panelFrameRows+1 {
 		box = m.withDiscoveryStatus(box, width)
 	}
-	return bloom.Fixed(rows+panelFrameRows, box)
+	return bloom.Fixed(rows+panelFrameRows, m.introBox(introFilter, box))
 }
 
 // dividerGrip is the column between the list and the preview, which drags
 // to resize them. A grip at its middle shows where to take hold.
-type dividerGrip struct{ drag on.Handler }
+type dividerGrip struct {
+	drag on.Handler
+	// bare leaves the grip's glyph out while the panels beside it enter.
+	bare bool
+}
 
 func (g dividerGrip) View() string { return "" }
 
 //nolint:ireturn // bloom.Layouter returns a Child.
 func (g dividerGrip) Layout(ctx bloom.Context) bloom.Child {
 	lines := make([]string, max(ctx.Height, 1))
-	lines[len(lines)/2] = "⋮"
+	if !g.bare {
+		lines[len(lines)/2] = "⋮"
+	}
 	return bloom.Text(strings.Join(lines, "\n")).
 		Style(ruleStyle).
 		HoverStyle(selectionRailStyle).
@@ -219,14 +225,14 @@ func (m teaModel) footer(width int) bloom.SlotNode {
 	start, ok := m.settingsLinkStart()
 	end := start + len(settingsWord)
 	if !ok || ansi.Strip(ansi.Cut(line, start, end)) != settingsWord {
-		return textLine(line, width)
+		return bloom.Fixed(1, m.introPart(introFooter, bloom.Text(fitLine(line, width))))
 	}
 	link := bloom.Text(ansi.Cut(line, start, end)).ID(settingsLinkID).On(on.Click(on.Msg(settingsClickedMsg{})))
-	return bloom.Fixed(1, bloom.Row(
+	return bloom.Fixed(1, m.introPart(introFooter, bloom.Row(
 		bloom.Fixed(start, bloom.Text(ansi.Cut(line, 0, start))),
 		bloom.Fixed(end-start, link),
 		bloom.Fill(bloom.Text(ansi.Cut(line, end, width))),
-	))
+	)))
 }
 
 func textLine(line string, width int) bloom.SlotNode {
@@ -264,11 +270,11 @@ func (m teaModel) listBox(width int) bloom.Child {
 	if n := len(m.list.Filtered); n > 0 {
 		box = box.Edge(bloom.Top, bloom.End, edgeText(countStyle.Render(fmt.Sprintf("%d/%d", m.list.Selected+1, n))))
 	}
-	box = m.withDiscoveryStatus(box, width)
+	panel := m.introBox(introList, m.withDiscoveryStatus(box, width))
 	if m.shake.Animating() {
-		return bloom.Transition(m.shake.Float(), box, fx.Shake{Amount: 2, Times: 3})
+		return bloom.Transition(m.shake.Float(), panel, fx.Shake{Amount: 2, Times: 3})
 	}
-	return box
+	return panel
 }
 
 // A short pane has no list border, so the filter carries the same status.
@@ -405,10 +411,10 @@ func (m teaModel) previewBox(width int) routed {
 	return routed(func(frame func() *bloom.Frame) bloom.Child {
 		// Padded both sides: preview text fills its lines, where list rows
 		// end in a path cut short.
-		return bloom.Box(style.Padding(0, 1), m.previewBody(width-panelInset-1)).ID(previewBoxID).
+		return m.introBox(introPreview, bloom.Box(style.Padding(0, 1), m.previewBody(width-panelInset-1)).ID(previewBoxID).
 			Edge(bloom.Top, bloom.Start, edgeTitle(m.previewTitle(), width)).
 			Edge(bloom.Right, bloom.Stretch, bloom.ScrollbarOf(previewID)).
-			On(on.Scroll(m.previewWheel(frame)))
+			On(on.Scroll(m.previewWheel(frame))))
 	})
 }
 

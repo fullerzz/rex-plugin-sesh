@@ -9,8 +9,12 @@ import (
 const (
 	// Preview output is captured through sh rather than a TTY, so eza's
 	// automatic modes must be forced on explicitly.
-	DefaultPreviewCommand     = "eza --icons=always --color=always -la {}"
-	DefaultPreviewMode        = "command"
+	DefaultPreviewCommand = "eza --icons=always --color=always -la {}"
+	DefaultPreviewMode    = "command"
+	// DefaultIntro is the launch animation the picker plays unless the config
+	// names another, and IntroNone turns it off.
+	DefaultIntro              = "reveal-unfold"
+	IntroNone                 = "none"
 	DefaultWorkspaceSort      = "workspace"
 	DefaultLastWorkspaceLabel = "last"
 )
@@ -63,6 +67,7 @@ type TUIConfig struct {
 	ShowPath              bool   `toml:"-"`
 	ShowPreview           bool   `toml:"-"`
 	PreviewMode           string `toml:"-"`
+	Intro                 string `toml:"-"`
 	PrioritizeHome        bool   `toml:"-"`
 	HerdrThemeInherit     bool   `toml:"herdr_theme_inherit"`
 	ReplaceWorktreeIcon   bool   `toml:"replace_worktree_icon"`
@@ -81,6 +86,18 @@ type WildcardConfig struct {
 	Windows             []string `toml:"windows"`
 }
 
+// IntroNames lists the picker's launch animations, in the order the settings
+// editor offers them. The picker's tests hold it to the intros it can play.
+func IntroNames() []string {
+	return []string{
+		"reveal-unfold", "reveal-cascade",
+		"glyph-decode", "glyph-shade", "glyph-compose",
+		"border-trace", "border-corners",
+		"custom-bloom", "custom-rim", "custom-haze",
+		"motion-line",
+	}
+}
+
 func Default() Config {
 	return Config{
 		Keys:                 KeyConfig{CyclePreviewMode: "ctrl+o", OpenSettings: "f2"},
@@ -93,6 +110,7 @@ func Default() Config {
 			ShowPath:              true,
 			ShowPreview:           true,
 			PreviewMode:           DefaultPreviewMode,
+			Intro:                 DefaultIntro,
 			PrioritizeHome:        true,
 			HerdrThemeInherit:     true,
 			ReplaceWorktreeIcon:   true,

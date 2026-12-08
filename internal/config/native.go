@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -102,6 +103,8 @@ type nativePicker struct {
 	Placeholder           string `toml:"placeholder,omitempty"`
 	SeparatorAware        bool   `toml:"separator_aware,omitempty"`
 	WorkspaceSort         string `toml:"workspace_sort,omitempty"`
+	// Intro names the picker's launch animation; "none" plays nothing.
+	Intro string `toml:"intro,omitempty"`
 }
 
 type nativeDefaults struct {
@@ -223,6 +226,12 @@ func decodeNative(path string, data []byte) (Config, error) {
 // herdr-sesh configs and means rex; see MergeOrder.
 var knownSources = map[string]bool{"rex": true, "herdr": true, "config": true, "zoxide": true, "dir": true}
 
+// validIntro reports whether name is a launch animation, IntroNone, or
+// unset.
+func validIntro(name string) bool {
+	return name == "" || name == IntroNone || slices.Contains(IntroNames(), name)
+}
+
 func (n nativeConfig) validate(path string) error {
 	fail := func(key, format string, args ...any) error {
 		return fmt.Errorf("load %s: %s: %s", path, key, fmt.Sprintf(format, args...))
@@ -235,6 +244,9 @@ func (n nativeConfig) validate(path string) error {
 	}
 	if mode := n.Picker.PreviewMode; mode != "" && mode != "command" && mode != "pane" {
 		return fail("picker.preview_mode", "must be \"command\" or \"pane\", got %q", mode)
+	}
+	if name := n.Picker.Intro; !validIntro(name) {
+		return fail("picker.intro", "must be %q or one of %s, got %q", IntroNone, strings.Join(IntroNames(), ", "), name)
 	}
 	if binding := n.Keys.CyclePreviewMode; !validKeyBinding(binding) {
 		return fail("keys.cycle_preview_mode", unsupportedKeyFormat, *binding)
@@ -489,6 +501,9 @@ func (n nativeConfig) apply(cfg *Config) {
 	}
 	if n.Picker.PreviewMode != "" {
 		cfg.TUI.PreviewMode = n.Picker.PreviewMode
+	}
+	if n.Picker.Intro != "" {
+		cfg.TUI.Intro = n.Picker.Intro
 	}
 	if n.Picker.PrioritizeHome != nil {
 		cfg.TUI.PrioritizeHome = *n.Picker.PrioritizeHome

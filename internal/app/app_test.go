@@ -440,6 +440,13 @@ func TestPickerOptionsPropagatePreviewVisibility(t *testing.T) {
 	assert.True(t, pickerOptionsFromConfig(context.Background(), io.Discard, cfg).HidePreview, "show_preview=false was not propagated")
 }
 
+func TestPickerOptionsPropagateIntro(t *testing.T) {
+	cfg := config.Default()
+	require.Equal(t, config.DefaultIntro, pickerOptionsFromConfig(context.Background(), io.Discard, cfg).Intro)
+	cfg.TUI.Intro = config.IntroNone
+	assert.Equal(t, config.IntroNone, pickerOptionsFromConfig(context.Background(), io.Discard, cfg).Intro)
+}
+
 func TestPickerOptionsPropagatePreviewMode(t *testing.T) {
 	cfg := config.Default()
 	require.Equal(t, "command", pickerOptionsFromConfig(context.Background(), io.Discard, cfg).PreviewMode)

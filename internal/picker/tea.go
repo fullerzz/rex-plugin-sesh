@@ -177,8 +177,10 @@ type DisplayOptions struct {
 	HidePath                  bool
 	HidePreview               bool
 	PreviewMode               string
-	DefaultPreviewCommand     string
-	FZFCommand                string
+	// Intro names the launch animation; empty and config.IntroNone play none.
+	Intro                 string
+	DefaultPreviewCommand string
+	FZFCommand            string
 	// RecentSessionIDs orders Rex sessions for the recent sort, most recent
 	// first, and LastSessionID names the previous session. Both hold
 	// Session.Ref values, which tell apart one session ID on two hosts.
@@ -299,6 +301,8 @@ type teaModel struct {
 	countFrom string
 	// shake wobbles the list when a key is refused.
 	shake anim.Value
+	// intro is the launch animation.
+	intro introState
 }
 
 const (
@@ -433,6 +437,7 @@ func newTeaModel(items []sessionmodel.Session, opts Options) teaModel {
 		workspaceCloseContext: closeContext,
 		previewParentContext:  closeContext,
 		reduceMotion:          reduceMotionRequested(),
+		intro:                 newIntroState(opts.Intro, reduceMotionRequested()),
 		smear:                 newSmearPreset(os.Getenv("REX_SESH_SMEAR_PRESET")),
 	}
 	if current, ok := list.Current(); ok && !m.hidePreview {
@@ -544,17 +549,46 @@ func (p smearPreset) trailGlyph(age int, diagonal bool) string {
 
 //nolint:ireturn // Bubble Tea's Model interface requires this return shape.
 func (m teaModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, mouse := msg.(tea.MouseMsg); mouse && m.settings == nil {
+		if _, playing := m.introContext(); playing != nil {
+			// See View: the frame's targets are not where the rows are
+			// drawn. bloom also routes, against the last frame, a mouse
+			// event that OnMouse did not see, so drop it before it gets there.
+			return m, nil
+		}
+	}
 	var uiCmd tea.Cmd
 	if _, mouse := msg.(tea.MouseMsg); !mouse || m.settings == nil {
 		// The root's last frame is the picker, not settings, so its handlers
 		// must not see clicks made in settings.
 		uiCmd = m.ui.Update(msg)
 	}
-	animCmd := anim.Update(msg, &m.toast, &m.shimmer, &m.previewIn, &m.countRoll, &m.shake)
+	animCmd := anim.Update(msg, &m.toast, &m.shimmer, &m.previewIn, &m.countRoll, &m.shake, &m.intro.progress)
 	count := m.countText()
 	if _, ok := msg.(anim.FrameMsg); ok {
 		// Animation frames only redraw; the picker's catch-all would refilter on each one.
 		return m, tea.Batch(uiCmd, animCmd)
+	}
+	if m.intro.pending {
+		var introCmd tea.Cmd
+		m.intro, introCmd = m.intro.ready(msg)
+		animCmd = tea.Batch(animCmd, introCmd)
+	}
+	if _, ok := msg.(introColorWaitMsg); ok {
+		// The timer is the intro's alone, even when it fires after the wait
+		// has ended; the picker's catch-all would refilter on it.
+		return m, tea.Batch(uiCmd, animCmd)
+	}
+	if key, ok := msg.(tea.KeyPressMsg); ok && m.settings == nil {
+		if state, cmd, handled := m.intro.labKey(key.String()); handled {
+			m.intro = state
+			return m, tea.Batch(uiCmd, animCmd, cmd)
+		}
+		m.intro = m.intro.finish()
+	}
+	if _, paste := msg.(tea.PasteMsg); paste && m.settings == nil {
+		// A paste filters the list as typing does, so it ends the intro too.
+		m.intro = m.intro.finish()
 	}
 	next, cmd := m.update(msg)
 	if _, mouse := msg.(tea.MouseMsg); mouse {
@@ -1098,9 +1132,14 @@ func (m teaModel) View() tea.View {
 		return m.settings.View()
 	}
 	width := m.contentWidth() + horizontalPadding*2
-	view := m.ui.View(width, m.windowHeight(), bloom.Overlay(m.pickerTree(), m.pickerLayers(width)...))
+	view := m.ui.View(width, m.windowHeight(), bloom.Overlay(m.introScreen(m.pickerTree()), m.pickerLayers(width)...))
 	m.previewScroll.drawn = m.previewScroll.shown
 	view.AltScreen = true
+	if _, playing := m.introContext(); playing != nil {
+		// An intro draws rows away from where they rest, and their click
+		// targets stay at rest, so a click would land on something else.
+		view.OnMouse = nil
+	}
 	// The wheel moves the selection from Update, which needs reports even
 	// when no node has a handler. Bloom asks for all motion while the
 	// divider's grip follows the pointer; that is kept.
@@ -1114,6 +1153,9 @@ func (m teaModel) View() tea.View {
 const settingsWord = "settings"
 
 func (m teaModel) footerText() string {
+	if m.intro.lab {
+		return helpStyle.Render(m.intro.labText())
+	}
 	if status := m.footerStatus(); status != "" {
 		return status
 	}
