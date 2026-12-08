@@ -43,6 +43,7 @@ show_icons = true
 show_path = false
 show_preview = false
 preview_mode = "pane"
+intro = "glyph-decode"
 prioritize_home = false
 herdr_theme_inherit = true
 show_last_workspace = true
@@ -91,7 +92,7 @@ tabs = ["git"]
 		SeparatorAware: true,
 		SortOrder:      []string{"config", "herdr"},
 		Blacklist:      []string{"^scratch$"},
-		TUI:            TUIConfig{ShowIcons: true, PreviewMode: "pane", PrioritizeHome: false, HerdrThemeInherit: true, ReplaceWorktreeIcon: true, ShowLastWorkspace: true, ShowLastWorkspacePath: true, Prompt: "P> ", Placeholder: "find", DefaultSort: "recent"},
+		TUI:            TUIConfig{ShowIcons: true, PreviewMode: "pane", Intro: "glyph-decode", PrioritizeHome: false, HerdrThemeInherit: true, ReplaceWorktreeIcon: true, ShowLastWorkspace: true, ShowLastWorkspacePath: true, Prompt: "P> ", Placeholder: "find", DefaultSort: "recent"},
 		DefaultSessionConfig: DefaultSessionConfig{
 			StartupCommand: "make dev",
 			PreviewCommand: "ls {}",
@@ -213,6 +214,29 @@ show_preview = false
 	defaults, err := loadNative(t, "version = 1\n")
 	require.NoError(t, err)
 	assert.True(t, defaults.TUI.ShowPreview, "show_preview=false by default, want true")
+}
+
+func TestNativePickerIntro(t *testing.T) {
+	for _, tc := range []struct {
+		name, setting, want string
+	}{
+		{name: "unset", want: DefaultIntro},
+		{name: "empty", setting: `intro = ""`, want: DefaultIntro},
+		{name: "none", setting: `intro = "none"`, want: IntroNone},
+		{name: "named", setting: `intro = "motion-line"`, want: "motion-line"},
+		{name: "unknown", setting: `intro = "sparkles"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := loadNative(t, "version = 1\n[picker]\n"+tc.setting+"\n")
+			if tc.want == "" {
+				require.ErrorContains(t, err, "picker.intro")
+				assert.ErrorContains(t, err, "glyph-decode")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, cfg.TUI.Intro)
+		})
+	}
 }
 
 func TestNativePickerPreviewMode(t *testing.T) {

@@ -116,6 +116,8 @@ func (m teaModel) updateSettings(msg tea.Msg) (teaModel, tea.Cmd, bool) {
 		// would never learn them.
 		next.ui = m.ui
 		next.width, next.height = m.width, m.height
+		// The picker has already opened once.
+		next.intro = m.intro
 		next.previewRequestID = m.previewRequestID + 1
 		next.refreshGeneration = m.refreshGeneration
 		next.input.SetValue(m.input.Value())

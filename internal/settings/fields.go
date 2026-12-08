@@ -85,6 +85,7 @@ func fieldsFromConfig(c config.Config) []field {
 		{key: "picker.show_path", label: "Show paths", help: "Show directory paths beside session names.", value: c.TUI.ShowPath},
 		{key: "picker.show_preview", label: "Show preview", help: "Display the picker preview panel.", value: c.TUI.ShowPreview},
 		{key: "picker.preview_mode", label: "Preview mode", help: "Command output or the current session pane.", value: c.TUI.PreviewMode, choices: []string{"command", "pane"}},
+		{key: "picker.intro", label: "Launch animation", help: "How the picker opens; none opens it at once. Any key ends it.", value: c.TUI.Intro, choices: append([]string{config.IntroNone}, config.IntroNames()...)},
 		{key: "picker.workspace_sort", label: "Session order", help: "Default ordering when the picker opens.", value: c.TUI.DefaultSort, choices: []string{"workspace", "recent", "agent"}},
 		{key: "picker.prioritize_home", label: "Prioritize home", help: "Prioritize the home directory in the picker.", value: c.TUI.PrioritizeHome},
 		{key: "picker.herdr_theme_inherit", label: "Inherit Herdr theme", help: "Take the native picker's colors from Herdr's theme file.", value: c.TUI.HerdrThemeInherit},

@@ -43,6 +43,23 @@ build:
     mkdir -p bin
     go build -ldflags "-X github.com/fullerzz/rex-plugin-sesh/internal/app.Version=$(git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || printf 'dev')" -o bin/rex-sesh ./cmd/rex-sesh
 
+# Open this checkout's picker in a floating pane with the intro lab's keys: f5 replay, f6 next, f7 previous, f8 slow motion
+intro-lab: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rex do - block="$REX_BLOCK" bin="$PWD/bin/rex-sesh" <<'LUA'
+    local source = assert(rex.session.describe_block{ block_id = rex.args.block })
+    return assert(rex.session.new_layer{
+      window_id = assert(source.block.window_id, "The terminal must be in a tab"),
+      bounds = { 0.1, 0.1, 0.8, 0.8 },
+      focus = true,
+      layout = rex.layout.block{
+        flavor = "com.superlogical.terminal.shell",
+        options = { command = { "/bin/sh", "-c", 'REX_SESH_INTRO_LAB=1 exec "$0" picker', rex.args.bin } },
+      },
+    })
+    LUA
+
 # Build and install the local picker and its Rex config module
 update: build
     bash .github/scripts/update-local.sh
