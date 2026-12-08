@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -295,8 +296,13 @@ type teaModel struct {
 	// previewIn fades in text for another workspace or preview mode.
 	previewIn anim.Value
 	// countRoll turns the workspace count over from countFrom.
-	countRoll anim.Value
-	countFrom string
+	countRoll        anim.Value
+	countFrom        string
+	remoteVisibility anim.Value
+	// The outgoing frame keeps its viewport while the live list already accepts only local rows.
+	departingRows     []sessionmodel.Session
+	departingFirst    int
+	departingSelected int
 	// shake wobbles the list when a key is refused.
 	shake anim.Value
 }
@@ -403,6 +409,7 @@ func newTeaModel(items []sessionmodel.Session, opts Options) teaModel {
 		shimmer:               anim.NewLoop(shimmerPeriod),
 		previewIn:             anim.NewValue(1, anim.Duration(previewInDuration), anim.Ease(anim.OutCubic)),
 		countRoll:             oneShot(countRollDuration),
+		remoteVisibility:      oneShot(200 * time.Millisecond),
 		shake:                 oneShot(refusedShakeDuration),
 		pointer:               &pointerInput{},
 		previewScroll:         &previewViewport{},
@@ -550,7 +557,10 @@ func (m teaModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// must not see clicks made in settings.
 		uiCmd = m.ui.Update(msg)
 	}
-	animCmd := anim.Update(msg, &m.toast, &m.shimmer, &m.previewIn, &m.countRoll, &m.shake)
+	animCmd := anim.Update(msg, &m.toast, &m.shimmer, &m.previewIn, &m.countRoll, &m.shake, &m.remoteVisibility)
+	if !m.remoteVisibility.Animating() {
+		m.departingRows = nil
+	}
 	count := m.countText()
 	if _, ok := msg.(anim.FrameMsg); ok {
 		// Animation frames only redraw; the picker's catch-all would refilter on each one.
@@ -608,6 +618,11 @@ func (m teaModel) syncToast() (teaModel, tea.Cmd) {
 
 //nolint:gocyclo,ireturn // Bubble Tea's central event dispatcher requires this return shape.
 func (m teaModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// New input or catalog data takes precedence over the outgoing frame.
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseWheelMsg, workspaceClickedMsg, sessionsLoadedMsg, workspaceCloseMsg, agentStatusesMsg:
+		m.departingRows = nil
+	}
 	if tick, ok := msg.(spinner.TickMsg); ok && tick.ID == m.discoverySpinner.ID() {
 		if m.loadSessions == nil || m.reduceMotion {
 			return m, nil
@@ -921,6 +936,8 @@ func (m teaModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.filter("")
 		m, previewCmd := m.refreshPreview()
 		return m, tea.Batch(focusCmd, previewCmd)
+	case m.localOnlyKey():
+		return m.toggleLocalOnly()
 	case "ctrl+r":
 		return m.toggleWorkspaceSort()
 	case "ctrl+x":
@@ -1038,6 +1055,41 @@ func (m teaModel) toggleWorkspaceSort() (teaModel, tea.Cmd) {
 		m.workspaceSort = workspaceSortWorkspace
 	}
 	m.resortWorkspaces()
+	return m.resetFilteredSelection()
+}
+
+func (m teaModel) localOnlyKey() string {
+	if m.cyclePreviewModeKey == "ctrl+l" {
+		return "f3"
+	}
+	return "ctrl+l"
+}
+
+func (m teaModel) toggleLocalOnly() (teaModel, tea.Cmd) {
+	m.list.LocalOnly = !m.list.LocalOnly
+	target := 1.0
+	if m.list.LocalOnly {
+		target = 0
+		if !m.reduceMotion && anim.Motion() && slices.ContainsFunc(m.list.Filtered, func(s sessionmodel.Session) bool { return s.Machine != "" }) {
+			m.departingRows = m.list.Filtered
+			m.list.Filtered = nil // Filter reuses its buffer.
+			m.departingSelected = slices.IndexFunc(m.departingRows, func(s sessionmodel.Session) bool { return s.Machine == "" })
+			m.departingFirst = m.listOffset
+			if frame, ok := m.ui.Frame().List(listID); ok {
+				m.departingFirst = frame.First
+			}
+		}
+	}
+	m, preview := m.resetFilteredSelection()
+	if m.reduceMotion {
+		m.remoteVisibility.Set(target)
+		return m, preview
+	}
+	motion := m.remoteVisibility.To(target)
+	return m, tea.Batch(preview, motion)
+}
+
+func (m teaModel) resetFilteredSelection() (teaModel, tea.Cmd) {
 	m.list.Selected = 0
 	m.list.Filter(m.list.Query)
 	m.smearActive = false
@@ -1372,6 +1424,9 @@ func (m teaModel) contentWidth() int {
 // countText is how many workspaces there are, and how many match while the
 // filter has text.
 func (m teaModel) countText() string {
+	if m.list.LocalOnly {
+		return fmt.Sprintf("%d/%d sessions · local only", len(m.list.Filtered), len(m.list.All))
+	}
 	if m.list.Query != "" {
 		return fmt.Sprintf("%d/%d sessions", len(m.list.Filtered), len(m.list.All))
 	}
