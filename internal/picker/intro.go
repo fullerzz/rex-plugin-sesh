@@ -8,6 +8,7 @@ import (
 
 	"bloomfx.dev/bloom"
 	"bloomfx.dev/bloom/anim"
+	"bloomfx.dev/bloom/canvas"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -154,6 +155,25 @@ func (s introState) ready(msg tea.Msg) (introState, tea.Cmd) {
 	return s.start()
 }
 
+// waiting reports whether a pending intro still waits to start. Until the
+// terminal reports its background, an effect that blends toward it blends
+// toward black, so the picker stays blank instead.
+func (s introState) waiting() bool {
+	return s.playing != nil && s.pending && s.hold == nil
+}
+
+// introBlank hides every cell, so the terminal's own background shows.
+type introBlank struct{}
+
+// Apply implements fx.Effect.
+func (introBlank) Apply(s *canvas.Surface, _ float64) {
+	for y := range s.Height() {
+		for x := range s.Width() {
+			s.Hide(x, y)
+		}
+	}
+}
+
 // start plays the intro from its first frame.
 func (s introState) start() (introState, tea.Cmd) {
 	if s.playing == nil {
@@ -237,6 +257,9 @@ func (m teaModel) introContext() (introContext, *intro) {
 //
 //nolint:ireturn // An intro may draw the picker through a transition.
 func (m teaModel) introScreen(picker bloom.Child) bloom.Child {
+	if m.intro.waiting() {
+		return bloom.Transition(0, picker, introBlank{})
+	}
 	if c, playing := m.introContext(); playing != nil && playing.screen != nil {
 		return playing.screen(c, picker)
 	}

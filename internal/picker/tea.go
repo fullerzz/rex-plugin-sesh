@@ -549,6 +549,14 @@ func (p smearPreset) trailGlyph(age int, diagonal bool) string {
 
 //nolint:ireturn // Bubble Tea's Model interface requires this return shape.
 func (m teaModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, mouse := msg.(tea.MouseMsg); mouse && m.settings == nil {
+		if _, playing := m.introContext(); playing != nil {
+			// See View: the frame's targets are not where the rows are
+			// drawn. bloom also routes, against the last frame, a mouse
+			// event that OnMouse did not see, so drop it before it gets there.
+			return m, nil
+		}
+	}
 	var uiCmd tea.Cmd
 	if _, mouse := msg.(tea.MouseMsg); !mouse || m.settings == nil {
 		// The root's last frame is the picker, not settings, so its handlers
@@ -576,6 +584,10 @@ func (m teaModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.intro = state
 			return m, tea.Batch(uiCmd, animCmd, cmd)
 		}
+		m.intro = m.intro.finish()
+	}
+	if _, paste := msg.(tea.PasteMsg); paste && m.settings == nil {
+		// A paste filters the list as typing does, so it ends the intro too.
 		m.intro = m.intro.finish()
 	}
 	next, cmd := m.update(msg)

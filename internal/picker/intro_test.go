@@ -153,10 +153,76 @@ func TestMouseIgnoredWhileIntroPlays(t *testing.T) {
 	require.NotNil(t, plain.View().OnMouse)
 	require.NotNil(t, plain.View().OnMouse(click), "the click lands on a row once the intro is over")
 
+	// bloom runs a click's handlers once, so a fresh picker takes this one.
+	plain = introModel(t, 120, 30)
+	plain.View()
+	_, cmd := plain.Update(click)
+	require.NotNil(t, cmd, "the click reaches the row through Update once the intro is over")
+	require.Equal(t, workspaceClickedMsg{key: model.Key(plain.list.Filtered[0])}, previewResult(cmd))
+
+	wheel := tea.MouseWheelMsg{X: 20, Y: listFirstRowIndex, Button: tea.MouseWheelDown}
 	for _, candidate := range allIntros() {
 		for _, at := range []float64{0, 0.5} {
-			assert.Nil(t, introAt(introModel(t, 120, 30), candidate, at).View().OnMouse, "%s at %v", candidate.name, at)
+			m := introAt(introModel(t, 120, 30), candidate, at)
+			assert.Nil(t, m.View().OnMouse, "%s at %v", candidate.name, at)
+			// Bubble Tea sends every mouse event to Update as well, and
+			// bloom routes one OnMouse did not see against the last frame.
+			_, cmd := m.Update(click)
+			assert.Nil(t, cmd, "click: %s at %v", candidate.name, at)
+			updated, cmd := m.Update(wheel)
+			assert.Nil(t, cmd, "wheel: %s at %v", candidate.name, at)
+			after := updated.(teaModel)
+			assert.Equal(t, m.list.Selected, after.list.Selected, "wheel: %s at %v", candidate.name, at)
+			assert.Equal(t, m.listFocused, after.listFocused, "wheel: %s at %v", candidate.name, at)
 		}
+	}
+}
+
+// A paste as the picker opens ends the intro, as a key does, so the rows
+// it filters to show at once.
+func TestPasteEndsTheIntro(t *testing.T) {
+	all := allIntros()
+	if len(all) == 0 {
+		t.Skip("no intros")
+	}
+	m := introModel(t, 120, 30)
+	m.intro = introState{playing: &all[0], pending: true}
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m = updated.(teaModel)
+	updated, _ = m.Update(tea.BackgroundColorMsg{Color: color.Black})
+	m = updated.(teaModel)
+	require.True(t, m.intro.progress.Animating())
+
+	updated, _ = m.Update(tea.PasteMsg{Content: "dotfiles"})
+	m = updated.(teaModel)
+	assert.False(t, m.intro.progress.Animating())
+	assert.Equal(t, "dotfiles", m.input.Value())
+	_, playing := m.introContext()
+	assert.Nil(t, playing)
+}
+
+// Until the terminal reports its background, an intro that blends toward it
+// would blend toward black, which shows on a light terminal. The picker
+// stays blank while it waits, and plays from the reported color.
+func TestIntroBlankUntilTerminalColors(t *testing.T) {
+	light := color.RGBA{R: 0xfa, G: 0xfa, B: 0xfa, A: 0xff}
+	for _, candidate := range allIntros() {
+		t.Run(candidate.name, func(t *testing.T) {
+			m := introModel(t, 120, 30)
+			m.intro = introState{playing: &candidate, pending: true}
+			updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+			m = updated.(teaModel)
+			require.True(t, m.intro.pending)
+			frame := m.View().Content
+			assert.Empty(t, strings.TrimSpace(ansi.Strip(frame)), "nothing is drawn while the intro waits")
+			assert.NotContains(t, frame, "38;2;", "no color is drawn while the intro waits")
+
+			updated, _ = m.Update(tea.BackgroundColorMsg{Color: light})
+			m = updated.(teaModel)
+			require.False(t, m.intro.pending)
+			require.True(t, m.intro.progress.Animating())
+			assert.NotContains(t, m.View().Content, "38;2;0;0;1m", "the first frame blends toward the light background")
+		})
 	}
 }
 
