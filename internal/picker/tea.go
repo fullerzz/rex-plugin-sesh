@@ -449,7 +449,11 @@ func newTeaModel(items []sessionmodel.Session, opts Options) teaModel {
 // configureMotion applies REX_SESH_REDUCE_MOTION to bloom's animations.
 // Motion is process-wide in bloom, so it is set both ways on every run.
 func configureMotion() {
-	anim.SetMotion(!reduceMotionRequested())
+	level := anim.Full
+	if reduceMotionRequested() {
+		level = anim.Off
+	}
+	anim.SetMotion(level)
 }
 
 func reduceMotionRequested() bool {

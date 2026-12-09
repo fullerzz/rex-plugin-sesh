@@ -36,17 +36,15 @@ type pointerInput struct {
 	listScrolled bool
 }
 
-// nodeID names the nodes that Update finds in a solved or drawn frame.
-type nodeID string
-
+// The IDs of the nodes that Update finds in a solved or drawn frame.
 const (
-	inputID   nodeID = "input"
-	listID    nodeID = "list"
-	previewID nodeID = "preview"
+	inputID   bloom.ID = "input"
+	listID    bloom.ID = "list"
+	previewID bloom.ID = "preview"
 	// previewBoxID is the preview's box, which a short stacked layout drops.
-	previewBoxID nodeID = "preview box"
+	previewBoxID bloom.ID = "preview box"
 	// settingsLinkID is the footer's settings link.
-	settingsLinkID nodeID = "settings link"
+	settingsLinkID bloom.ID = "settings link"
 )
 
 // pickerTree lays out the picker screen: the filter in a box with the
@@ -163,11 +161,9 @@ type dividerGrip struct {
 	bare bool
 }
 
-func (g dividerGrip) View() string { return "" }
-
-//nolint:ireturn // bloom.Layouter returns a Child.
+//nolint:ireturn // bloom.Child's Layout returns a Child.
 func (g dividerGrip) Layout(ctx bloom.Context) bloom.Child {
-	lines := make([]string, max(ctx.Height, 1))
+	lines := make([]string, max(ctx.Height(), 1))
 	if !g.bare {
 		lines[len(lines)/2] = "⋮"
 	}
@@ -297,12 +293,10 @@ type listScrollbar struct {
 	border lipgloss.Style
 }
 
-func (s listScrollbar) View() string { return s.bar.View() }
-
-//nolint:ireturn // bloom.Layouter returns a Child.
+//nolint:ireturn // bloom.Child's Layout returns a Child.
 func (s listScrollbar) Layout(ctx bloom.Context) bloom.Child {
-	if ctx.Height < 2 {
-		edge := strings.TrimSuffix(strings.Repeat(s.border.GetBorderStyle().Right+"\n", max(ctx.Height, 1)), "\n")
+	if height := ctx.Height(); height < 2 {
+		edge := strings.TrimSuffix(strings.Repeat(s.border.GetBorderStyle().Right+"\n", max(height, 1)), "\n")
 		return bloom.Text(edge).Style(lipgloss.NewStyle().Foreground(s.border.GetBorderRightForeground()))
 	}
 	return s.bar
@@ -423,9 +417,7 @@ func (m teaModel) previewBox(width int) routed {
 // which m.ui.Frame returns, as an event reaches the view it arrived on.
 type routed func(frame func() *bloom.Frame) bloom.Child
 
-func (r routed) View() string { return r(func() *bloom.Frame { return nil }).View() }
-
-//nolint:ireturn // bloom.Layouter returns a Child.
+//nolint:ireturn // bloom.Child's Layout returns a Child.
 func (r routed) Layout(ctx bloom.Context) bloom.Child { return r(ctx.Frame) }
 
 // previewWheelStep is how many rows a wheel step scrolls the preview from

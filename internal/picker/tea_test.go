@@ -75,7 +75,7 @@ func TestTeaModelDragsPreviewDivider(t *testing.T) {
 		t.Run(step.name, func(t *testing.T) {
 			updated, cmd := m.Update(step.msg)
 			m = updated.(teaModel)
-			require.Nil(t, cmd)
+			require.Empty(t, pickerMsgs(cmd))
 			require.Equal(t, previewID, m.previewRequestID)
 			require.Equal(t, 1, m.list.Selected)
 			require.Empty(t, m.input.Value())
@@ -176,8 +176,7 @@ func TestTeaModelClickChoosesVisibleWorkspace(t *testing.T) {
 
 			require.True(t, m.chosen)
 			assert.Equal(t, items[tc.want], m.choice)
-			require.NotNil(t, cmd)
-			assert.IsType(t, tea.QuitMsg{}, cmd())
+			assert.True(t, quits(cmd))
 			if previewContext != nil {
 				assert.ErrorIs(t, previewContext.Err(), context.Canceled)
 			}
@@ -240,7 +239,7 @@ func TestTeaModelIgnoresClicksOutsideWorkspaceRows(t *testing.T) {
 
 			assert.False(t, m.chosen)
 			assert.Equal(t, tc.selected, m.list.Selected)
-			assert.Nil(t, cmd)
+			assert.Empty(t, pickerMsgs(cmd))
 		})
 	}
 }
