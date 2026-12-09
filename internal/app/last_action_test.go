@@ -2,7 +2,6 @@ package app
 
 import (
 	"bytes"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,10 +55,6 @@ printf '{"clients":[%s]}' "$clients"`
 }
 
 func TestLuaLastCLIForwardsSessionWithoutOpener(t *testing.T) {
-	lua, err := exec.LookPath("lua")
-	if err != nil {
-		t.Skip("lua interpreter unavailable")
-	}
 	var module bytes.Buffer
 	require.NoError(t, (&App{Out: &module}).Run(t.Context(), []string{"lua"}))
 	script := `local actions = {}
@@ -71,10 +66,7 @@ rex = {
 actions.sesh_last.run({origin="cli", session_id="s", client_id="client:cli"})
 actions.sesh_last.run({origin="cli", session_id="s", server="devbox", client_id="client:cli"})
 `
-	//nolint:gosec // execute the generated module with a stub Rex API.
-	cmd := exec.CommandContext(t.Context(), lua, "-")
-	cmd.Stdin = strings.NewReader(script)
-	out, err := cmd.CombinedOutput()
+	out, err := runLua(t, script)
 	require.NoError(t, err, "%s", out)
-	assert.Equal(t, "last --context-session s\nlast --context-session s --context-host devbox\n", string(out))
+	assert.Equal(t, "last --context-session s\nlast --context-session s --context-host devbox\n", out)
 }

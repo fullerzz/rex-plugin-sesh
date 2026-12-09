@@ -8,16 +8,55 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/fullerzz/rex-plugin-sesh/internal/launcher"
+	luamodule "github.com/fullerzz/rex-plugin-sesh/lua"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestLuaPrintsTheActionForThisBinary(t *testing.T) {
+// pickerStart is the shared module's start script for hosts with /bin/sh.
+func pickerStart(t *testing.T) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(luamodule.Module, "local START = [[\n")
+	require.True(t, ok, "the module defines START")
+	script, _, ok := strings.Cut(rest, "]]")
+	require.True(t, ok, "START ends")
+	return script
+}
+
+// luaPath finds a Lua interpreter, or skips the test.
+func luaPath(t *testing.T) string {
+	t.Helper()
+	lua, err := exec.LookPath("lua")
+	if err != nil {
+		t.Skip("lua interpreter unavailable")
+	}
+	return lua
+}
+
+// runLua runs script in a Lua interpreter and returns what it printed.
+func runLua(t *testing.T, script string) (string, error) {
+	t.Helper()
+	//nolint:gosec // execute only the module under test with a stub Rex API.
+	cmd := exec.CommandContext(t.Context(), luaPath(t), "-")
+	cmd.Stdin = strings.NewReader(script)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// configOS makes a module loaded after it see a Windows config machine, or
+// a Unix one, whatever machine runs the test.
+func configOS(windows bool) string {
+	if windows {
+		return `package.config = "\\\n;\n?\n!\n-\n"` + "\n"
+	}
+	return `package.config = "/\n;\n?\n!\n-\n"` + "\n"
+}
+
+func TestLuaPrintsTheSharedModuleForThisBinary(t *testing.T) {
 	bin, err := os.Executable()
 	require.NoError(t, err)
 	if resolved, err := filepath.EvalSymlinks(bin); err == nil {
@@ -25,23 +64,61 @@ func TestLuaPrintsTheActionForThisBinary(t *testing.T) {
 	}
 	var out bytes.Buffer
 	require.NoError(t, (&App{Out: &out, Err: io.Discard}).Run(context.Background(), []string{"lua"}))
-	assert.Contains(t, out.String(), "local bin = "+luaString(bin)+"\n")
-	assert.Contains(t, out.String(), `name = "sesh_picker"`)
-	// The layer runs on the session's machine, which may lack rex-sesh.
-	assert.Contains(t, out.String(), `local argv = { "/bin/sh", "-c", start, remote and "" or bin, "picker" }`)
-	assert.Contains(t, out.String(), "local start = "+luaString(pickerStart)+"\n")
-	// Only a key or the palette names the app that opened the picker.
-	assert.Contains(t, out.String(), `if not remote and ctx.client_id and (ctx.origin == "key" or ctx.origin == "palette") then
-    argv[#argv + 1] = "--opener"
-    argv[#argv + 1] = ctx.client_id`)
-	assert.NotContains(t, out.String(), `"--client"`)
+	assert.Contains(t, out.String(), "local sesh = (function()\n"+luamodule.Module+"end)()\n")
+	assert.Contains(t, out.String(), "sesh.setup({\n  bin = "+luaString(bin)+",\n")
 	assert.NotContains(t, out.String(), "\nrex.bind(", "no key without --key")
 
 	out.Reset()
 	require.NoError(t, (&App{Out: &out, Err: io.Discard}).Run(context.Background(), []string{"lua", "--key", "ctrl+a>s", "--last-key", "ctrl+a>shift+l"}))
-	assert.Contains(t, out.String(), "\nrex.bind(\"ctrl+a>s\", \"sesh_picker\")\n")
-	assert.Contains(t, out.String(), `rex.bind("ctrl+a>shift+l", "sesh_last")`)
-	assert.Contains(t, out.String(), `local result, err = rex.exec(argv, { env = env, stdin = snapshot })`)
+	assert.True(t, strings.HasSuffix(out.String(), "})\n-- User bindings\nrex.bind(\"ctrl+a>shift+l\", \"sesh_last\")\nrex.bind(\"ctrl+a>s\", \"sesh_picker\")\n"), "%s", out.String())
+}
+
+// The module carries the Windows launcher as text, so it works from a
+// checkout without the Go CLI.
+func TestLuaModuleCarriesTheWindowsLauncher(t *testing.T) {
+	quoted := make([]string, 0, 6)
+	for _, arg := range launcher.WindowsPickerArgv() {
+		quoted = append(quoted, luaString(arg))
+	}
+	want := "local WINDOWS_START = {\n  " + strings.Join(quoted[:5], ", ") + ",\n  " + quoted[5] + ",\n}\n"
+	assert.Contains(t, luamodule.Module, want, "update WINDOWS_START in lua/rex-sesh/init.lua after changing launcher.WindowsPicker")
+}
+
+// loadModule is a Lua chunk that loads lua/rex-sesh/init.lua as Baxter does
+// and leaves the module in sesh, with rex recording actions and bindings.
+const loadModule = `local actions, binds = {}, {}
+rex = {
+  action = function(action) actions[#actions + 1] = action.name end,
+  bind = function(key, action) binds[#binds + 1] = key .. "=" .. action end,
+}
+local sesh = dofile(MODULE)
+local function report()
+  print("[" .. table.concat(actions, ",") .. "] [" .. table.concat(binds, ",") .. "]")
+  actions, binds = {}, {}
+end
+`
+
+func TestLuaSetupRegistersBothActionsAndBindsEachKeyOnItsOwn(t *testing.T) {
+	module, err := filepath.Abs(filepath.Join("..", "..", "lua", "rex-sesh", "init.lua"))
+	require.NoError(t, err)
+	out, err := runLua(t, "MODULE = "+luaString(module)+"\n"+loadModule+`
+sesh.setup({ bin = "/opt/rex-sesh" }) report()
+sesh.setup({ bin = "/opt/rex-sesh", key = "ctrl+a>s" }) report()
+sesh.setup({ bin = "/opt/rex-sesh", last_key = "ctrl+a>shift+l" }) report()
+sesh.setup({ bin = "/opt/rex-sesh", key = "ctrl+a>s", last_key = "ctrl+a>shift+l" }) report()
+for _, opts in ipairs({ false, {}, { bin = "" }, { bin = { "/opt/rex-sesh" } } }) do
+  local ok, problem = pcall(sesh.setup, opts or nil)
+  assert(not ok and problem:find("setup needs bin", 1, true), tostring(problem))
+end
+report()
+`)
+	require.NoError(t, err, "%s", out)
+	assert.Equal(t, `[sesh_picker,sesh_last] []
+[sesh_picker,sesh_last] [ctrl+a>s=sesh_picker]
+[sesh_picker,sesh_last] [ctrl+a>shift+l=sesh_last]
+[sesh_picker,sesh_last] [ctrl+a>s=sesh_picker,ctrl+a>shift+l=sesh_last]
+[] []
+`, out)
 }
 
 func TestLuaStringEscapesForLua51(t *testing.T) {
@@ -94,8 +171,8 @@ func TestPickerDoesNotWaitWithoutAnError(t *testing.T) {
 // returns what it printed.
 func runStart(t *testing.T, home, bin, command string) (string, error) {
 	t.Helper()
-	//nolint:gosec // the script is pickerStart, run on test fixtures.
-	cmd := exec.Command("/bin/sh", "-c", pickerStart, bin, command, "--client", "client:mac")
+	//nolint:gosec // the script is the module's, run on test fixtures.
+	cmd := exec.Command("/bin/sh", "-c", pickerStart(t), bin, command, "--client", "client:mac")
 	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
 	out, err := cmd.CombinedOutput()
 	return string(out), err
@@ -148,10 +225,6 @@ func TestLuaLastUsesConfigServerFromRemoteSession(t *testing.T) {
 	require.NoError(t, os.MkdirAll(stateDir(), 0o700))
 	const history = `{"apps":{"id:client:config":{"revision":9007199254740993}}}`
 	require.NoError(t, os.WriteFile(filepath.Join(stateDir(), "session-history.json"), []byte(history), 0o600))
-	lua, err := exec.LookPath("lua")
-	if err != nil {
-		t.Skip("lua interpreter unavailable")
-	}
 	var module bytes.Buffer
 	require.NoError(t, (&App{Out: &module, Err: io.Discard}).Run(t.Context(), []string{"lua"}))
 	script := `local actions = {}
@@ -164,30 +237,27 @@ rex = {
 actions.sesh_last.run({origin="key", client_id="client:config", session_id="session:9", server="devbox"})
 for i=2,#argv do print(argv[i]) end
 `
-	//nolint:gosec // execute only the generated module with a stub Rex API.
-	cmd := exec.CommandContext(t.Context(), lua, "-")
-	cmd.Stdin = strings.NewReader(script)
-	out, err := cmd.CombinedOutput()
+	out, err := runLua(t, script)
 	require.NoError(t, err, "%s", out)
-	assert.Equal(t, []string{history, "last", "--opener", "client:config", "--opener-history-stdin", "--opener-session", "session:9", "--opener-host", "devbox"}, strings.Split(strings.TrimSuffix(string(out), "\n"), "\n"))
+	assert.Equal(t, []string{history, "last", "--opener", "client:config", "--opener-history-stdin", "--opener-session", "session:9", "--opener-host", "devbox"}, strings.Split(strings.TrimSuffix(out, "\n"), "\n"))
 }
 
 // runPickerAction runs the generated module's sesh_picker action in a Lua
 // interpreter with a stub Rex API, as a key press from client:mac in the
 // session ctx.server names, and returns the layer's command and shell. A
 // host's server.version reports platforms[host]; a host missing from it
-// fails. edit changes the module before it runs.
-func runPickerAction(t *testing.T, server string, platforms map[string]string, edit func(string) string) (argv []string, shell string) {
+// fails. prelude is Lua that runs before the module, such as configOS. A
+// non-empty bin replaces this binary in the setup call.
+func runPickerAction(t *testing.T, server string, platforms map[string]string, prelude, bin string) (argv []string, shell string) {
 	t.Helper()
-	lua, err := exec.LookPath("lua")
-	if err != nil {
-		t.Skip("lua interpreter unavailable")
-	}
 	var module bytes.Buffer
 	require.NoError(t, (&App{Out: &module, Err: io.Discard}).Run(t.Context(), []string{"lua"}))
 	src := module.String()
-	if edit != nil {
-		src = edit(src)
+	if bin != "" {
+		head, tail, ok := strings.Cut(src, "sesh.setup({\n  bin = ")
+		require.True(t, ok)
+		_, tail, _ = strings.Cut(tail, "\n")
+		src = head + "sesh.setup({\n  bin = " + luaString(bin) + ",\n" + tail
 	}
 	var hosts strings.Builder
 	for host, platform := range platforms {
@@ -197,7 +267,7 @@ func runPickerAction(t *testing.T, server string, platforms map[string]string, e
 	if server == `""` {
 		server = "nil"
 	}
-	script := `local actions = {}
+	script := prelude + `local actions = {}
 local platforms = {
 ` + hosts.String() + `}
 local layer
@@ -221,12 +291,9 @@ actions.sesh_picker.run({block_id="block:1", origin="key", client_id="client:mac
 io.write(layer.layout.options.shell or "", "\0")
 for _, a in ipairs(layer.layout.options.command) do io.write(a, "\0") end
 `
-	//nolint:gosec // execute only the generated module with a stub Rex API.
-	cmd := exec.CommandContext(t.Context(), lua, "-")
-	cmd.Stdin = strings.NewReader(script)
-	out, err := cmd.CombinedOutput()
+	out, err := runLua(t, script)
 	require.NoError(t, err, "%s", out)
-	fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	return fields[1:], fields[0]
 }
 
@@ -236,15 +303,14 @@ func TestLuaPickerUsesShOnLinuxAndMacHosts(t *testing.T) {
 	if resolved, err := filepath.EvalSymlinks(bin); err == nil {
 		bin = resolved
 	}
-	sh := []string{"/bin/sh", "-c", pickerStart, bin, "picker", "--opener", "client:mac"}
+	start := pickerStart(t)
+	sh := []string{"/bin/sh", "-c", start, bin, "picker", "--opener", "client:mac"}
 	for _, server := range []string{"", "devbox", "offline"} {
-		argv, shell := runPickerAction(t, server, map[string]string{"devbox": "linux_amd64"}, func(src string) string {
-			return strings.Replace(src, `local config_os = "`+runtime.GOOS+`"`, `local config_os = "linux"`, 1)
-		})
+		argv, shell := runPickerAction(t, server, map[string]string{"devbox": "linux_amd64"}, configOS(false), "")
 		if server == "" {
 			assert.Equal(t, sh, argv)
 		} else {
-			assert.Equal(t, []string{"/bin/sh", "-c", pickerStart, "", "picker"}, argv, "server %q", server)
+			assert.Equal(t, []string{"/bin/sh", "-c", start, "", "picker"}, argv, "server %q", server)
 		}
 		assert.Empty(t, shell, "server %q", server)
 	}
@@ -253,7 +319,7 @@ func TestLuaPickerUsesShOnLinuxAndMacHosts(t *testing.T) {
 // A Windows host has no /bin/sh. Its own copy runs without this machine's
 // client ID.
 func TestLuaPickerRunsAWindowsHostsOwnCopy(t *testing.T) {
-	argv, shell := runPickerAction(t, "winbox", map[string]string{"winbox": "windows_amd64"}, nil)
+	argv, shell := runPickerAction(t, "winbox", map[string]string{"winbox": "windows_amd64"}, configOS(false), "")
 	assert.Equal(t, launcher.WindowsPickerArgv(), argv)
 	assert.Equal(t, "none", shell)
 }
@@ -261,12 +327,7 @@ func TestLuaPickerRunsAWindowsHostsOwnCopy(t *testing.T) {
 // On Windows, the module runs its own binary directly, with the opener.
 func TestLuaPickerRunsThisWindowsMachinesBinary(t *testing.T) {
 	bin := `C:\Users\Jo Doe\AppData\Local\Programs\rex-sesh\rex-sesh.exe`
-	argv, shell := runPickerAction(t, "", nil, func(src string) string {
-		src = strings.Replace(src, `local config_os = "`+runtime.GOOS+`"`, `local config_os = "windows"`, 1)
-		i := strings.Index(src, "local bin = ")
-		j := i + strings.Index(src[i:], "\n")
-		return src[:i] + "local bin = " + luaString(bin) + src[j:]
-	})
+	argv, shell := runPickerAction(t, "", nil, configOS(true), bin)
 	assert.Equal(t, []string{bin, "picker", "--opener", "client:mac"}, argv)
 	assert.Equal(t, "none", shell)
 }
@@ -274,10 +335,6 @@ func TestLuaPickerRunsThisWindowsMachinesBinary(t *testing.T) {
 // On Windows, Go's os.UserHomeDir reads USERPROFILE even when HOME is set,
 // so the module must look for history there too.
 func TestLuaLastReadsWindowsHistoryUnderUserProfile(t *testing.T) {
-	lua, err := exec.LookPath("lua")
-	if err != nil {
-		t.Skip("lua interpreter unavailable")
-	}
 	home, profile := t.TempDir(), t.TempDir()
 	t.Setenv("REX_SESH_STATE_DIR", "")
 	t.Setenv("XDG_STATE_HOME", "")
@@ -292,22 +349,18 @@ func TestLuaLastReadsWindowsHistoryUnderUserProfile(t *testing.T) {
 	write(profile, `{"from":"USERPROFILE"}`)
 	var module bytes.Buffer
 	require.NoError(t, (&App{Out: &module, Err: io.Discard}).Run(t.Context(), []string{"lua"}))
-	src := strings.Replace(module.String(), `local config_os = "`+runtime.GOOS+`"`, `local config_os = "windows"`, 1)
-	script := `local actions = {}
+	script := configOS(true) + `local actions = {}
 rex = {
   action = function(action) actions[action.name] = action end,
   bind = function() end,
   exec = function(args, opts) io.write(opts.stdin); return { ok = true } end,
 }
-` + src + `
+` + module.String() + `
 actions.sesh_last.run({origin="key", client_id="client:config", session_id="session:9"})
 `
-	//nolint:gosec // execute only the generated module with a stub Rex API.
-	cmd := exec.CommandContext(t.Context(), lua, "-")
-	cmd.Stdin = strings.NewReader(script)
-	out, err := cmd.CombinedOutput()
+	out, err := runLua(t, script)
 	require.NoError(t, err, "%s", out)
-	assert.JSONEq(t, `{"from":"USERPROFILE"}`, string(out))
+	assert.JSONEq(t, `{"from":"USERPROFILE"}`, out)
 }
 
 func TestLuaEmbedsAbsoluteRexPath(t *testing.T) {
@@ -319,5 +372,5 @@ func TestLuaEmbedsAbsoluteRexPath(t *testing.T) {
 	require.NoError(t, (&App{Out: &out, Err: io.Discard}).Run(t.Context(), []string{"lua"}))
 	cwd, err := os.Getwd()
 	require.NoError(t, err)
-	assert.Contains(t, out.String(), "env.REX_SESH_REX_BIN = "+luaString(filepath.Join(cwd, "rex")))
+	assert.Contains(t, out.String(), "\n  rex_bin = "+luaString(filepath.Join(cwd, "rex"))+",\n")
 }

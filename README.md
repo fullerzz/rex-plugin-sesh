@@ -51,6 +51,10 @@ use the picker again.
 
 4. Turn on Remote Control in the Rex app's settings.
 
+With [Baxter](https://github.com/fullerzz/bxtr), skip steps 1 and 2 and load
+`lua/rex-sesh/init.lua` from a pinned checkout instead. See
+[Install with Baxter](docs/rex-app.md#install-with-baxter).
+
 Press the key, or run **Sesh: Pick Session** from the command palette. The
 picker opens in a floating layer over the current tab. **Sesh: Last Session**
 returns directly to the previous open session. Add `--last-key 'ctrl+a>shift+l'` to the generator command to bind it to Ctrl+A, then Shift+L.
@@ -153,7 +157,7 @@ native format. `rex-sesh config migrate` converts a legacy file.
 | `rex-sesh list [--json]` | List Rex sessions on this machine and every host, config entries, and zoxide directories. `--blacklisted` lists only blacklisted rows; `--hide-duplicates=false` keeps duplicates. |
 | `rex-sesh preview TARGET` | Render the configured preview for a session. |
 | `rex-sesh root` | Print the current Git repository root. |
-| `rex-sesh lua [--key KEY]` | Print the Rex config module for the picker. |
+| `rex-sesh lua [--key KEY] [--last-key KEY]` | Print the Rex config module for the picker. |
 | `rex-sesh config path` | Print the resolved config path. |
 | `rex-sesh config init` | Create a starter config if none exists. |
 | `rex-sesh config edit [--config PATH]` | Edit settings, with a review before saving. |

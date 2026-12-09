@@ -10,7 +10,7 @@ This repository is `rex-sesh`, a Go CLI that brings a Sesh-style session picker 
 - `docs/` contains the Markdown and assets for the Zensical documentation site.
 - `zensical.toml` defines the documentation navigation and theme; `pyproject.toml` and `uv.lock` pin its Python toolchain.
 - `testdata/` stores fixture TOML used by tests and smoke checks.
-- Rex integration is a Lua config module: `rex-sesh lua` prints it from `internal/app/sesh.lua.tmpl`, and users load it from `init.lua`. There is no plugin manifest.
+- Rex integration is a Lua config module, `lua/rex-sesh/init.lua`, which returns a table with `setup`. Baxter (`bxtr`) loads it from a checkout. `lua/embed.go` embeds it, and `rex-sesh lua` prints it with a setup call for users who load it from `init.lua`. There is no plugin manifest.
 - `bin/` and `site/` are generated build output; do not treat them as source.
 
 ## Build, Test, and Development Commands

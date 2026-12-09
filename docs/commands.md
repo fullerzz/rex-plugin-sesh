@@ -172,16 +172,20 @@ this command.
 
 ## `lua`
 
-`rex-sesh lua` prints the Rex config module, `sesh.lua`, that adds the
-`sesh_picker` and `sesh_last` actions. It points at the binary that prints it.
+`rex-sesh lua` prints a Rex config file, `sesh.lua`, that adds the
+`sesh_picker` and `sesh_last` actions. The file holds the shared module,
+`lua/rex-sesh/init.lua`, and a `setup` call that points at the binary that
+prints it.
 
 ```bash
 ./bin/rex-sesh lua --key 'ctrl+a>s' > ~/.config/rex/sesh.lua
 ```
 
-`--key KEY` adds `rex.bind(KEY, "sesh_picker")`. Without it, the module ends
-with a commented picker example. `--last-key KEY` independently binds `sesh_last`. See
-[Rex setup](rex-app.md) for what the module does.
+`--key KEY` adds `rex.bind(KEY, "sesh_picker")` after the `setup` call.
+Without it, the file ends with a commented picker example. `--last-key KEY`
+independently binds `sesh_last`. See
+[Rex setup](rex-app.md) for what the module does, and for
+[installing it with Baxter](rex-app.md#install-with-baxter) instead.
 
 ## `root`
 

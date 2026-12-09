@@ -97,12 +97,67 @@ for statement in 'local sesh = require("sesh")' 'pcall(require, "sesh")'; do
     cmp "$REX_CONFIG" "$fixture/expected"
 done
 
-# Upgrade a module from before the generator marked its bindings section.
-"$binary" lua --last-key 'ctrl+a>l' | sed '/^-- User bindings$/d' > "$module"
-cat "$fixture/original-module" >> "$module"
+# Upgrade a module from before the shared lua/rex-sesh/init.lua, which defined
+# its actions at the top level: first one from before the generator marked
+# its bindings section, then one with the marker.
+legacy() {
+    cat <<'LUA'
+-- rex-sesh: a Sesh-style session picker for Rex.
+local bin = "/old/rex-sesh"
+rex.action{
+  name = "sesh_picker",
+  run = function() end,
+}
+rex.action{
+  name = "sesh_last",
+  run = function() end,
+}
+LUA
+}
+for marker in '' '-- User bindings'; do
+    {
+        legacy
+        if [[ -n "$marker" ]]; then echo "$marker"; fi
+        echo 'rex.bind("ctrl+a>l", "sesh_last")'
+        cat "$fixture/original-module"
+    } > "$module"
+    update
+    grep -Fx 'local sesh = (function()' "$module"
+    if grep -Fq '/old/rex-sesh' "$module"; then exit 1; fi
+    test "$(grep -Fxc -- '-- User bindings' "$module")" -eq 1
+    grep -Fx 'rex.bind("ctrl+a>l", "sesh_last")' "$module"
+    tail -n "$(wc -l < "$fixture/original-module")" "$module" | cmp - "$fixture/original-module"
+done
+
+# A current module without its marker has no safe place to split.
+cp "$module" "$fixture/marked"
+sed '/^-- User bindings$/d' "$fixture/marked" > "$module"
+cp "$module" "$fixture/unmarked"
+if update; then exit 1; fi
+cmp "$module" "$fixture/unmarked"
+cp "$fixture/marked" "$module"
 update
-grep -Fx 'rex.bind("ctrl+a>l", "sesh_last")' "$module"
-tail -n "$(wc -l < "$fixture/original-module")" "$module" | cmp - "$fixture/original-module"
+cmp "$module" "$fixture/marked"
+
+# A binding above the marker would be lost with the regenerated part.
+for line in 'rex.bind("ctrl+x", "sesh_picker")' '  key = "ctrl+x",'; do
+    awk -v line="$line" '
+        /^-- User bindings$/ && line !~ /key =/ { print line }
+        { print }
+        /^sesh[.]setup[(][{]$/ && line ~ /key =/ { print line }
+    ' "$fixture/marked" > "$module"
+    grep -Fxq -- "$line" "$module"
+    cp "$module" "$fixture/edited"
+    if update; then exit 1; fi
+    cmp "$module" "$fixture/edited"
+done
+# So would a key that shares a line with another setup option.
+sed 's/^  bin = \(.*\),$/  bin = \1, last_key = "ctrl+x",/' "$fixture/marked" > "$module"
+grep -q '^  bin = .*, last_key = "ctrl+x",$' "$module"
+cp "$module" "$fixture/edited"
+if update; then exit 1; fi
+cmp "$module" "$fixture/edited"
+cp "$fixture/marked" "$module"
 
 # A broken new executable fails before Lua validation and restores the old copy.
 installer="$PWD/.github/scripts/update-local.sh"
