@@ -24,6 +24,13 @@ jobs:
           cache: true
           install: true
 
+      # The tests that run the Rex config module skip without an interpreter.
+      - name: Install Lua
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends lua5.4
+          lua -v
+
       - name: Download modules
         run: go mod download
 

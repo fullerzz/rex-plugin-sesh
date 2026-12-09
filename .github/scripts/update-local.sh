@@ -58,6 +58,8 @@ if [[ -f "$module" ]]; then
     # at the top level, and one older still has no marker: its bindings start
     # after the sesh_last action. A current module wraps the shared module in
     # a function, which calls rex.bind itself, and always has the marker.
+    # Outside that function, a binding above the marker would be lost, whether
+    # it is a rex.bind call or a key passed to the setup call.
     awk '
         NR == 1 { generated = /^-- rex-sesh: a Sesh-style session picker for Rex\.$/ }
         suffix == 1 && /^-- User bindings$/ { suffix = 2; next }
@@ -65,10 +67,13 @@ if [[ -f "$module" ]]; then
         !generated && /^local sesh = [(]function[(][)]$/ { ambiguous = 1 }
         !generated || suffix { print; next }
         /^-- User bindings$/ { suffix = 2; next }
-        /^local sesh = [(]function[(][)]$/ { shared = 1 }
+        /^local sesh = [(]function[(][)]$/ { shared = 1; next }
+        shared && /^end[)][(][)]$/ { shared = 0; next }
+        shared { next }
         /^  name = "sesh_last",$/ { last_action = 1 }
         last_action && /^}$/ { suffix = 1; next }
-        !shared && /rex[.]bind[[:space:]]*[(]/ { ambiguous = 1 }
+        /rex[.]bind[[:space:]]*[(]/ { ambiguous = 1 }
+        /^[[:space:]]*(key|last_key)[[:space:]]*=/ { ambiguous = 1 }
         END { if (ambiguous || (generated && !suffix)) exit 1 }
     ' "$module" > "$work/bindings" || {
         echo "Cannot safely separate actions from bindings in $module. Original kept." >&2

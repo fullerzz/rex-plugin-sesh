@@ -89,9 +89,13 @@ flag that the module's actions use, so pin a later release for both.
     ```
 
 To follow a branch before such a release exists, set `branch = "main"` in
-place of `tag`, leave out `tools`, and pass a rex-sesh built from the same
-commit as `bin`, such as the `~/.local/bin/rex-sesh` that `just update`
-installs. Then skip `bxtr tools install`.
+place of `tag` and leave out `tools`. Run `just build` in a checkout of the
+same commit, and pass the absolute path of its `bin/rex-sesh` as `bin`. Then
+skip `bxtr tools install`.
+
+Don't use `just update` with Baxter. It also writes `sesh.lua` and adds
+`require("sesh")` to `init.lua`, so the actions would load twice. Once Baxter
+supplies the actions, it stops and restores the previous executable.
 
 `setup` takes these options:
 

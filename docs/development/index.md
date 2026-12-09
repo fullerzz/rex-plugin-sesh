@@ -207,7 +207,8 @@ sessions, cache, session history, or zoxide history:
   process.
 - The start script tests run the module's `START` with `/bin/sh` against stub
   binaries. The Lua tests run the module's actions in `lua`, when it is
-  installed, against a stub Rex API. A test also checks that the module's
+  installed, against a stub Rex API. They skip without it, so the Linux CI
+  job installs Lua. A test also checks that the module's
   `WINDOWS_START` matches `launcher.WindowsPickerArgv`.
 
 Windows code sits in `_windows.go` files beside its Unix twin: the settings

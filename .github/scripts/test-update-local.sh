@@ -139,6 +139,20 @@ cp "$fixture/marked" "$module"
 update
 cmp "$module" "$fixture/marked"
 
+# A binding above the marker would be lost with the regenerated part.
+for line in 'rex.bind("ctrl+x", "sesh_picker")' '  key = "ctrl+x",'; do
+    awk -v line="$line" '
+        /^-- User bindings$/ && line !~ /key =/ { print line }
+        { print }
+        /^sesh[.]setup[(][{]$/ && line ~ /key =/ { print line }
+    ' "$fixture/marked" > "$module"
+    grep -Fxq -- "$line" "$module"
+    cp "$module" "$fixture/edited"
+    if update; then exit 1; fi
+    cmp "$module" "$fixture/edited"
+done
+cp "$fixture/marked" "$module"
+
 # A broken new executable fails before Lua validation and restores the old copy.
 installer="$PWD/.github/scripts/update-local.sh"
 mkdir -p "$fixture/broken/bin"
