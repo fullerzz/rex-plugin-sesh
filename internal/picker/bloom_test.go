@@ -358,7 +358,7 @@ func TestToastWheelUsesTheFrameItWasFoundIn(t *testing.T) {
 func TestReduceMotionShowsToastWithoutAnimating(t *testing.T) {
 	t.Setenv("REX_SESH_REDUCE_MOTION", "1")
 	configureMotion()
-	t.Cleanup(func() { anim.SetMotion(true) })
+	t.Cleanup(func() { anim.SetMotion(anim.Full) })
 	m := newTeaModel([]model.Session{{Name: "api"}}, Options{})
 	t.Cleanup(func() { m.cancelActivePreview() })
 	m.width, m.height = 120, 28
@@ -1110,8 +1110,45 @@ func TestWheelStepsOverPreviewBorderAddUp(t *testing.T) {
 	assert.Contains(t, top(m), lines[3*previewWheelStep], "the step goes from where the frame it reached had the preview")
 }
 
+// With motion on, the root follows every message with a layout frame while an
+// overlay is drawn. The frame only redraws: it neither moves the selection
+// nor schedules another.
+func TestRootLayoutFrameLeavesThePickerAlone(t *testing.T) {
+	anim.SetMotion(anim.Full)
+	m := newTeaModel([]model.Session{{Name: "workspace-api"}, {Name: "workspace-web"}, {Name: "workspace-cli"}}, Options{})
+	t.Cleanup(func() { m.cancelActivePreview() })
+	m.width, m.height = 120, 28
+	updated, _ := m.Update(tea.KeyPressMsg{Code: 'w', Text: "work"})
+	m = updated.(teaModel)
+	m.View()
+
+	updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m = updated.(teaModel)
+	m.View()
+	var frames []tea.Msg
+	for _, msg := range sentMsgs(cmd) {
+		if msg != nil && isBloomMsg(msg) {
+			frames = append(frames, msg)
+		}
+	}
+	require.NotEmpty(t, frames, "the root follows the key with a frame")
+
+	selected, offset, query, request := m.list.Selected, m.listOffset, m.list.Query, m.previewRequestID
+	for _, frame := range frames {
+		updated, cmd = m.Update(frame)
+		m = updated.(teaModel)
+		assert.Empty(t, sentMsgs(cmd), "a settled frame schedules nothing")
+	}
+	assert.Equal(t, selected, m.list.Selected)
+	assert.Equal(t, offset, m.listOffset)
+	assert.Equal(t, query, m.list.Query)
+	assert.Equal(t, request, m.previewRequestID)
+}
+
 func TestReduceMotionStillsAgentSpinner(t *testing.T) {
 	t.Setenv("REX_SESH_REDUCE_MOTION", "1")
+	configureMotion()
+	t.Cleanup(func() { anim.SetMotion(anim.Full) })
 	m := newTeaModel([]model.Session{{Name: "api", Source: "rex", SessionID: "w1", AgentStatus: "working"}}, Options{})
 	t.Cleanup(func() { m.cancelActivePreview() })
 	m.width, m.height = 120, 12

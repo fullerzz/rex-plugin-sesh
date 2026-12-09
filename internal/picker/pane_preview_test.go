@@ -2,6 +2,7 @@ package picker
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -239,6 +240,25 @@ func sentMsgs(cmd tea.Cmd) []tea.Msg {
 		msgs = append(msgs, sentMsgs(c)...)
 	}
 	return msgs
+}
+
+// pickerMsgs is sentMsgs without the bloom root's own messages. While an
+// overlay is drawn and motion is on, the root follows every message with a
+// layout frame, as the next frame may start a layer's entrance or exit.
+func pickerMsgs(cmd tea.Cmd) []tea.Msg {
+	var msgs []tea.Msg
+	for _, msg := range sentMsgs(cmd) {
+		if msg != nil && !isBloomMsg(msg) {
+			msgs = append(msgs, msg)
+		}
+	}
+	return msgs
+}
+
+// isBloomMsg reports whether msg is one of the bloom root's own messages,
+// whose types bloom does not export.
+func isBloomMsg(msg tea.Msg) bool {
+	return reflect.TypeOf(msg).PkgPath() == "bloomfx.dev/bloom"
 }
 
 // quits reports whether cmd, or a command it batches, quits the program.
