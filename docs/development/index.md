@@ -128,7 +128,8 @@ flowchart LR
 | Area | Entry points |
 | --- | --- |
 | Executable | `cmd/rex-sesh/` |
-| Commands, the Rex config module, switching | `internal/app/`. `rex-sesh lua` renders `sesh.lua.tmpl`, and the layer's start script is `pickerStart` in `lua.go`. |
+| Commands, switching | `internal/app/` |
+| The Rex config module | `lua/rex-sesh/init.lua`. It holds both actions and the layer's start script, `START`. `rex-sesh lua`, in `internal/app/lua.go`, prints it with a setup call. |
 | Rex client | `internal/rex/`. It runs the `rex` CLI with the embedded `sessions.lua` and `screen.lua` scripts. |
 | Session sources and merging | `internal/sources/`: Rex sessions on this machine and each host, config entries, zoxide, and a direct path. |
 | Session types | `internal/model/` |
@@ -204,9 +205,10 @@ sessions, cache, session history, or zoxide history:
   to a temporary directory.
 - `internal/rex` tests give the client a fake runner instead of a `rex`
   process.
-- The start script tests run `pickerStart` with `/bin/sh` against stub
-  binaries. The Lua tests run the generated module's actions in `lua`, when it
-  is installed, against a stub Rex API.
+- The start script tests run the module's `START` with `/bin/sh` against stub
+  binaries. The Lua tests run the module's actions in `lua`, when it is
+  installed, against a stub Rex API. A test also checks that the module's
+  `WINDOWS_START` matches `launcher.WindowsPickerArgv`.
 
 Windows code sits in `_windows.go` files beside its Unix twin: the settings
 and history locks in `internal/filelock`, replacing state and config files in

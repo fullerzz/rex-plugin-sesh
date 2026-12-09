@@ -47,18 +47,81 @@ To check the result, run `rex actions`. It lists `sesh_picker` with the title
 `Sesh: Pick Session` and the optional argument `focus`. `rex keymap` shows the
 key bound to `sesh_picker`.
 
+## Install with Baxter
+
+[Baxter](https://github.com/fullerzz/bxtr) (`bxtr`) loads the module straight
+from a pinned checkout of this repository, so there is no `sesh.lua` to
+generate or keep up to date.
+
+The module and the executable must come from the same version of rex-sesh.
+Release v0.1.0 has neither the module nor the `last` command and `--opener`
+flag that the module's actions use, so pin a later release for both.
+
+1. Add an entry to `~/.config/bxtr/plugins.lua`, with a release after v0.1.0
+   in place of `X.Y.Z`:
+
+    ```lua
+    return {
+      {
+        source = "fullerzz/rex-plugin-sesh",
+        tag = "vX.Y.Z",
+        module = "lua/rex-sesh/init.lua",
+        tools = { ["rex-sesh"] = "github:fullerzz/rex-plugin-sesh@X.Y.Z" },
+        setup = function(plugin, ctx)
+          plugin.setup({
+            bin = ctx.tools["rex-sesh"],
+            key = "ctrl+a>shift+t",
+            last_key = "ctrl+a>shift+l",
+          })
+        end,
+      },
+    }
+    ```
+
+2. If your Rex `init.lua` doesn't load Baxter yet, run `bxtr init` and add
+   the line it prints to `init.lua`. `bxtr sync` fails without it.
+
+3. Install the executable and activate the plugin:
+
+    ```bash
+    bxtr tools install
+    bxtr sync --reload
+    ```
+
+To follow a branch before such a release exists, set `branch = "main"` in
+place of `tag`, leave out `tools`, and pass a rex-sesh built from the same
+commit as `bin`, such as the `~/.local/bin/rex-sesh` that `just update`
+installs. Then skip `bxtr tools install`.
+
+`setup` takes these options:
+
+| Option | Meaning |
+| --- | --- |
+| `bin` | The path of this machine's rex-sesh executable. Required. |
+| `key` | A Rex key that opens the picker. Without it, the picker is in the command palette only. |
+| `last_key` | A Rex key that returns to the previous session. Without it, **Sesh: Last Session** is in the command palette only. |
+| `rex_bin` | The path of the Rex CLI, for a server whose `PATH` lacks `rex`. |
+
+The module also loads without Baxter:
+`dofile("/path/to/lua/rex-sesh/init.lua").setup({ bin = "/path/to/rex-sesh" })`.
+
 ## What the module does
 
-`rex-sesh lua` prints the module for the binary that runs it. The picker runs in a layer on the machine holding the session.
+The module is `lua/rex-sesh/init.lua`. Baxter loads it from a checkout, and
+`rex-sesh lua` prints the same module with a `setup` call for the binary that
+runs it. The picker runs in a layer on the machine holding the session.
 **Sesh: Last Session** runs `last` on the server that loaded the module,
 including while the app displays a remote session.
 
-- `bin` is the full path of the rex-sesh binary that printed the module. A
-  symlink is resolved to the file it points to.
+- `bin` is the full path of this machine's rex-sesh binary. `rex-sesh lua`
+  writes the path of the binary that printed the module, with a symlink
+  resolved to the file it points to.
+- The module reads the config machine's OS when Rex loads it, so the same
+  file works on macOS, Linux and Windows.
 - The action needs a focused terminal in a tab. Without one, it fails with
   "Sesh needs a focused terminal" or "The terminal must be in a tab".
 - It opens a floating layer over the tab that holds that terminal. The layer
-  runs `rex-sesh picker` through a short start script, `start`. See
+  runs `rex-sesh picker` through a short start script, `START`. See
   [Open the picker on a host](#open-the-picker-on-a-host).
 - The picker finds the session it was opened from through the terminal's
   `REX_BLOCK` variable, and marks that session with `◆`.
@@ -70,8 +133,9 @@ including while the app displays a remote session.
   chooses an app.
 - The `focus` argument decides whether the layer takes focus. It does unless
   you pass `focus=false`.
-- Without `--key`, the module ends with a commented example in place of
-  `rex.bind`.
+- Without `--key`, the file `rex-sesh lua` prints ends with a commented
+  example in place of `rex.bind`. Its bindings follow a `-- User bindings`
+  line, and `just update` keeps everything after that line.
 
 ## Bind a key
 
