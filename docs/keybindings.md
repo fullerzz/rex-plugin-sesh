@@ -113,6 +113,11 @@ Press ++f2++ or click **settings** in the picker's footer, or run
 `rex-sesh config edit`, to open the settings editor. Opened from the picker, it returns to the picker when you leave it, and
 the picker reloads with any settings you saved.
 
+The editor also takes the mouse. Click a setting to toggle it, choose its next
+choice, or open its editor, and scroll the list with the wheel. Each editor
+and dialog has buttons that do what their keys do, and a click outside a review,
+confirmation or message closes it as ++n++ or ++esc++ would.
+
 | Key | Action |
 | --- | --- |
 | ++up++ / ++down++, ++k++ / ++j++, ++tab++ / ++shift+tab++ | Select a setting. |
@@ -154,18 +159,23 @@ In a list editor:
 | ++ctrl+s++ | Apply the list to the draft. |
 | ++esc++ | Cancel the list's changes. |
 
+In the review and the dialogs below, ++tab++ /
+++shift+tab++ and ++left++ / ++right++ move between the dialog's buttons, and
+++enter++ or ++space++ presses the focused one.
+
 Other screens:
 
-- **Confirm**, before discarding a draft or reloading the file: ++y++
-  confirms, ++n++ or ++esc++ returns to editing.
+- **Discard changes** and **Reload settings**, before discarding a draft or
+  reloading the file: ++y++ confirms, ++n++ or ++esc++ returns to editing.
 - **Message**, after an error: ++enter++ or ++esc++ returns, and ++up++ /
   ++down++ scroll. When the file changed on disk since the editor read it,
   ++r++ reloads it and discards your draft, after you confirm.
-- **Migration**, when the config uses the legacy Sesh-style format: ++y++
+- **Migrate settings**, when the config uses the legacy Sesh-style format: ++y++
   converts it, ++n++, ++esc++ or ++q++ cancels, and ++up++ / ++down++ scroll.
 - **Too small**: the editor needs at least 60×18 cells. With less room,
   it keeps your draft and asks you to resize. ++esc++ or ++q++ leaves, and asks
-  first when you have unsaved changes.
+  first when you have unsaved changes. That question, and any message, still
+  shows with its buttons.
 
 See [Configuration](config.md) for how the editor saves and converts files.
 

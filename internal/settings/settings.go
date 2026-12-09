@@ -11,11 +11,11 @@ import (
 	"strings"
 	"unicode"
 
+	"bloomfx.dev/bloom"
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/fullerzz/rex-plugin-sesh/internal/config"
 	"github.com/fullerzz/rex-plugin-sesh/internal/uitheme"
 )
@@ -66,6 +66,10 @@ type Model struct {
 	status                        string
 	result                        Result
 	palette                       uitheme.Palette
+	// ui and focus are shared by every copy of the model, as bloom's root
+	// keeps a pointer to the focus.
+	ui    *bloom.Root
+	focus *bloom.Focus
 }
 
 // Open does not write; legacy conversion remains a separate confirmed operation.
@@ -90,6 +94,8 @@ func Open(opts config.LoadOptions, onSaved func(string) error) (Model, error) {
 	m.migration = conversion
 	m.opts = opts
 	m.onSaved = onSaved
+	// Update focuses a dialog as it opens; this one opens before any update.
+	m.refocus()
 	return m, nil
 }
 
@@ -125,10 +131,13 @@ func newModel(doc *config.SettingsDocument) Model {
 		cfg = doc.Config
 		fields = fieldsFromDocument(doc)
 	}
-	m := Model{doc: doc, fields: fields, width: 90, height: 28, palette: uitheme.Resolve(cfg.TUI.HerdrThemeInherit)}
+	m := Model{doc: doc, fields: fields, width: 90, height: 28, palette: uitheme.Resolve(cfg.TUI.HerdrThemeInherit), focus: &bloom.Focus{}}
+	m.ui = bloom.New(bloom.WithFocus(m.focus))
 	m.input = textinput.New()
 	m.input.CharLimit = 0
+	m.input.SetVirtualCursor(false)
 	m.area = textarea.New()
+	m.area.SetVirtualCursor(false)
 	m.area.CharLimit = 0
 	m.area.ShowLineNumbers = false
 	m.area.Prompt = "│ "
@@ -161,14 +170,31 @@ func (m Model) finish() (tea.Model, tea.Cmd) { //nolint:ireturn // Bubble Tea mo
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:ireturn // Bubble Tea model contract.
+	uiCmd := m.ui.Update(msg)
+	before := m.top()
+	next, cmd := m.update(msg)
+	if model, ok := next.(Model); ok && model.top() != before {
+		model.refocus()
+	}
+	return next, tea.Batch(uiCmd, cmd)
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:ireturn // Bubble Tea model contract.
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.offset = 0
-		m.input.SetWidth(max(1, m.width-8))
-		m.area.SetWidth(max(1, m.width-6))
-		m.area.SetHeight(max(3, min(8, m.height-10)))
+		m.input.SetWidth(max(1, m.dialogInner()-len(m.input.Prompt)-1))
+		m.area.SetWidth(m.dialogInner())
+		m.area.SetHeight(max(3, min(8, m.height-16)))
 		return m, nil
+	case rowMsg, itemMsg, wheelMsg, scrollMsg:
+		return m.pointer(msg)
+	case buttonMsg:
+		if msg.screen != m.top() {
+			return m, nil
+		}
+		return m.update(msg.key)
 	case savedMsg:
 		return m.saved(msg)
 	case reloadedMsg:
@@ -185,6 +211,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:ireturn // Bu
 		if m.mode == saving {
 			return m, nil
 		}
+		if press, ok := m.buttonKey(msg.String()); ok {
+			if press != nil {
+				return m.update(*press)
+			}
+			return m, nil
+		}
 		if m.problem != "" {
 			return m.problemKey(msg.String())
 		}
@@ -194,7 +226,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:ireturn // Bu
 		if msg.String() == "ctrl+c" {
 			return m.requestExit()
 		}
-		if m.width < 60 || m.height < 18 {
+		if m.width < minWidth || m.height < minHeight {
 			if msg.String() == "esc" || msg.String() == "q" {
 				return m.requestExit()
 			}
@@ -231,9 +263,9 @@ func (m Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) { //nolint:ireturn 
 		case "y":
 			return m.save(false)
 		case "up", "k":
-			m.offset = max(0, m.offset-1)
+			m = m.scroll(-1)
 		case "down", "j":
-			m.offset++
+			m = m.scroll(1)
 		}
 	case migration:
 		switch key {
@@ -242,9 +274,9 @@ func (m Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) { //nolint:ireturn 
 		case "esc", "n", "q":
 			return m.finish()
 		case "up":
-			m.offset = max(0, m.offset-1)
+			m = m.scroll(-1)
 		case "down":
-			m.offset++
+			m = m.scroll(1)
 		}
 	case form:
 		switch key {
@@ -313,9 +345,9 @@ func (m Model) problemKey(key string) (tea.Model, tea.Cmd) { //nolint:ireturn //
 		m.conflict = false
 		m.offset = 0
 	case "up", "k":
-		m.offset = max(0, m.offset-1)
+		m = m.scroll(-1)
 	case "down", "j":
-		m.offset++
+		m = m.scroll(1)
 	case "r":
 		if m.conflict {
 			m.problem = ""
@@ -359,8 +391,7 @@ func (m Model) editField(key string) (tea.Model, tea.Cmd) { //nolint:ireturn // 
 		m.input.SetValue(fmt.Sprint(f.value))
 		return m, m.input.Focus()
 	}
-	m.area.SetValue(encodeEditorText(fmt.Sprint(f.value)))
-	return m, m.area.Focus()
+	return m.openArea(fmt.Sprint(f.value))
 }
 
 func (m Model) editKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) { //nolint:ireturn // Bubble Tea model contract.
@@ -419,6 +450,16 @@ func (m Model) editKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) { //nolint:iret
 	return m, cmd
 }
 
+// openArea focuses the text editor on value, with its cursor at the end in
+// view. The textarea scrolls to its cursor only once Update has filled its
+// viewport, which SetValue does not do.
+func (m Model) openArea(value string) (tea.Model, tea.Cmd) { //nolint:ireturn // Bubble Tea model contract.
+	m.area.SetValue(encodeEditorText(value))
+	cmd := m.area.Focus()
+	m.area, _ = m.area.Update(nil)
+	return m, cmd
+}
+
 func (m Model) validateField(value any) error {
 	changes := m.changes()
 	changes[m.fields[m.cursor].key] = value
@@ -458,9 +499,8 @@ func (m Model) arrayKey(key string) (tea.Model, tea.Cmd) { //nolint:ireturn // B
 		if !m.listAdding {
 			value = m.list[m.listCursor]
 		}
-		m.area.SetValue(encodeEditorText(value))
 		m.mode = arrayEditing
-		return m, m.area.Focus()
+		return m.openArea(value)
 	case "ctrl+s":
 		// An empty list reuses an empty original so unset (nil) and [] stay
 		// unchanged; clearing a non-empty list saves an explicit [].
@@ -592,161 +632,4 @@ func decodeEditorText(s string) string {
 func group(key string) string {
 	prefix, _, _ := strings.Cut(key, ".")
 	return map[string]string{"picker": "Picker", "list": "Lists", "naming": "Naming", "keys": "Keys", "workspace_defaults": "Workspace Defaults"}[prefix]
-}
-func (m Model) wrap(s string) []string {
-	return strings.Split(ansi.Hardwrap(s, max(1, m.width-4), true), "\n")
-}
-
-func (m Model) body() (string, []string, string, int) {
-	f := m.fields[m.cursor]
-	title := "SETTINGS"
-	footer := "↑/↓ select · enter edit · ctrl+r revert · ctrl+s review · esc back"
-	selected := -1
-	var lines []string
-	if m.problem != "" {
-		footer = "↑/↓ scroll · enter/esc return"
-		if m.conflict {
-			footer += " · r reload"
-		}
-		return "SETTINGS — MESSAGE", m.wrap(safe(m.problem)), footer, -1
-	}
-	if m.mode == discard || m.mode == reloadConfirm {
-		text := "Discard unsaved edits and return?"
-		if m.mode == reloadConfirm {
-			text = "Reload the file and discard this draft?"
-		}
-		return "SETTINGS — CONFIRM", m.wrap(text), "y confirm · n/esc keep editing", -1
-	}
-	if m.width < 60 || m.height < 18 {
-		return title, []string{"Resize to at least 60×18.", "Your draft is preserved."}, "esc back", -1
-	}
-	switch m.mode {
-	case saving:
-		return title, []string{"Saving…"}, "Please wait", -1
-	case migration:
-		text := "Convert legacy config?\n\nSource: " + safe(m.migration.LegacyPath) + "\nDestination: " + safe(m.migration.NativePath) + "\n\nImports will be flattened. Formatting and defaults may be normalized. The source and imported files remain unchanged. An existing destination will not be overwritten."
-		return "SETTINGS — MIGRATION", m.wrap(text), "↑/↓ scroll · y migrate · n/esc cancel", -1
-	case review:
-		title = "SETTINGS — REVIEW"
-		label := lipgloss.NewStyle().Foreground(m.palette.Accent).Bold(true)
-		muted := lipgloss.NewStyle().Foreground(m.palette.Muted)
-		before := lipgloss.NewStyle().Foreground(m.palette.Warning)
-		after := lipgloss.NewStyle().Foreground(m.palette.Green)
-		if m.doc.Missing {
-			lines = append(lines, "Create "+safe(m.doc.SelectedPath), "")
-		}
-		for _, field := range m.fields {
-			if field.changed() {
-				lines = append(lines, m.wrap(label.Render(field.label)+" "+muted.Render("("+field.key+")")+"\n  "+before.Render(display(field.original))+muted.Render(" → ")+after.Render(display(field.value)))...)
-			}
-		}
-		lines = append(lines, "", "Only edited settings will be written.")
-		for key := range m.changes() {
-			if key == "list.source_order" || key == "list.blacklist" {
-				lines = append(lines, m.wrap("Edited arrays are reformatted; their comments are retained but may move above the elements.")...)
-				break
-			}
-		}
-		footer = "↑/↓ scroll · y save · n/esc keep editing"
-	case editing, arrayEditing:
-		title = "SETTINGS — " + f.label
-		lines = append(lines, m.wrap(safe(f.help))...)
-		if _, ok := f.value.(int); ok && m.mode == editing {
-			lines = append(lines, m.input.View())
-			footer = "enter apply to draft · esc cancel"
-		} else {
-			lines = append(lines, strings.Split(m.area.View(), "\n")...)
-			footer = "\\t tab · \\\\ backslash\nenter newline · ctrl+s apply to draft · esc cancel"
-		}
-	case array:
-		title = "SETTINGS — " + f.label
-		if len(m.list) == 0 {
-			lines = append(lines, "Empty list. Press a to add an item.")
-		}
-		for i, value := range m.list {
-			mark := "  "
-			if i == m.listCursor {
-				mark = "› "
-				selected = len(lines)
-			}
-			lines = append(lines, mark+display(value))
-		}
-		footer = "a add · enter edit · d delete · ctrl+↑/↓ move\nctrl+s apply to draft · esc cancel"
-	default:
-		previous := ""
-		for i, field := range m.fields {
-			section := group(field.key)
-			if section != previous {
-				lines = append(lines, lipgloss.NewStyle().Foreground(m.palette.Violet).Bold(true).Render(section))
-				previous = section
-			}
-			mark := " "
-			if field.changed() {
-				mark = "*"
-			}
-			label := fmt.Sprintf("%s %-25s %s", mark, field.label, display(field.value))
-			if i == m.cursor {
-				selected = len(lines)
-				label = lipgloss.NewStyle().Foreground(m.palette.Accent).Bold(true).Render("› " + label)
-			} else if mark == "*" {
-				label = lipgloss.NewStyle().Foreground(m.palette.Warning).Render("  " + label)
-			} else {
-				label = lipgloss.NewStyle().Foreground(m.palette.Text).Render("  " + label)
-			}
-			lines = append(lines, label)
-		}
-	}
-	return title, lines, footer, selected
-}
-
-func (m Model) View() tea.View {
-	width := max(1, m.width-4)
-	title, body, footer, selected := m.body()
-	muted := lipgloss.NewStyle().Foreground(m.palette.Muted)
-	heading := lipgloss.NewStyle().Foreground(m.palette.Violet).Bold(true)
-	path := m.result.Path
-	if path == "" && m.migration != nil {
-		path = m.migration.LegacyPath
-	}
-	header := make([]string, 0, max(4, m.height))
-	header = append(header, heading.Render("REX SESH / "+title), muted.Render(strings.ReplaceAll(safe(path), "\n", "\\n")), muted.Render(fmt.Sprintf("%d pending changes", len(m.changes()))), muted.Render(strings.Repeat("─", width)))
-	foot := m.wrap(footer)
-	// Description is shown in the form only; long text remains available in edit view.
-	if m.mode == form && m.problem == "" && m.width >= 60 && m.height >= 18 {
-		f := m.fields[m.cursor]
-		help := m.wrap(safe(f.key + " — " + f.help))
-		foot = append(append(help[:min(2, len(help))], ""), foot...)
-	}
-	if m.status != "" && m.problem == "" {
-		foot = append(m.wrap(safe(m.status)), foot...)
-	}
-	available := max(1, m.height-len(header)-len(foot)-1)
-	start := min(m.offset, max(0, len(body)-available))
-	if selected >= 0 {
-		start = max(0, min(selected-available/2, len(body)-available))
-	}
-	end := min(len(body), start+available)
-	if m.problem != "" {
-		for i := range body {
-			body[i] = lipgloss.NewStyle().Foreground(m.palette.Warning).Render(body[i])
-		}
-	}
-	lines := append(header, body[start:end]...)
-	for len(lines) < m.height-len(foot)-1 {
-		lines = append(lines, "")
-	}
-	lines = append(lines, muted.Render(strings.Repeat("─", width)))
-	for _, line := range foot {
-		lines = append(lines, muted.Render(line))
-	}
-	// Even the resize/confirmation view must fit very small terminals.
-	if len(lines) > m.height && m.height > 0 {
-		lines = append(lines[:max(0, m.height-1)], lines[len(lines)-1])
-	}
-	for i := range lines {
-		lines[i] = "  " + ansi.Truncate(lines[i], width, "…")
-	}
-	view := tea.NewView(strings.Join(lines, "\n"))
-	view.AltScreen = true
-	return view
 }

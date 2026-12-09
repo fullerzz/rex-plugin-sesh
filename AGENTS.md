@@ -34,7 +34,7 @@ Use idiomatic Go formatting and short, lowercase package names. Keep command orc
 
 Tool versions belong in `mise.toml`; update that file when adding or changing shared developer tooling.
 
-`internal/picker/` renders the native picker with bloom (`bloomfx.dev/bloom`). Before changing it, read https://bloomfx.dev/llms.txt and fetch only the linked `.md` pages you need (`xh --ignore-stdin`); do not load `llms-full.txt` whole. bloom is pre-1.0 and its site documents the latest release. When the site and code disagree, trust `go doc` for the version pinned in `go.mod`.
+`internal/picker/` renders the native picker, and `internal/settings/` the settings editor, with bloom (`bloomfx.dev/bloom`). Before changing either, read https://bloomfx.dev/llms.txt and fetch only the linked `.md` pages you need (`xh --ignore-stdin`); do not load `llms-full.txt` whole. bloom is pre-1.0 and its site documents the latest release. When the site and code disagree, trust `go doc` for the version pinned in `go.mod`.
 
 ## Testing Guidelines
 
