@@ -78,10 +78,15 @@ func (h History) Revision(app string) uint64 { return h.Apps[app].Revision }
 // nothing, so the previous session stays the one before it. History that
 // does not decode is replaced.
 func RecordSwitch(dir, app string, from, to Visit, revision uint64) error {
+	return recordSwitch(dir, app, from, to, revision, historyLockTimeout)
+}
+
+// recordSwitch is RecordSwitch with the time it waits for the history lock.
+func recordSwitch(dir, app string, from, to Visit, revision uint64, wait time.Duration) error {
 	if dir == "" || app == "" || to.SessionID == "" {
 		return nil
 	}
-	return withHistoryLock(dir, func() error {
+	return withHistoryLock(dir, wait, func() error {
 		h, err := LoadHistory(dir)
 		if err != nil {
 			if !isJSONDecodeError(err) {
@@ -118,8 +123,8 @@ func LockSwitches(dir, app string, timeout time.Duration) (unlock func() error, 
 	return lockFile(dir, fmt.Sprintf("switch-%x.lock", sum[:8]), timeout)
 }
 
-func withHistoryLock(dir string, fn func() error) error {
-	unlock, err := lockFile(dir, "history.lock", historyLockTimeout)
+func withHistoryLock(dir string, wait time.Duration, fn func() error) error {
+	unlock, err := lockFile(dir, "history.lock", wait)
 	if err != nil {
 		return err
 	}

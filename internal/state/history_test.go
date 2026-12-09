@@ -154,7 +154,10 @@ func TestRecordSwitchKeepsConcurrentWrites(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs <- recordNow(dir, fmt.Sprintf("label:app%d", i), local("A"), local("B"))
+			// Every writer replaces the file under the lock, and a slow
+			// machine takes longer than RecordSwitch waits to get through
+			// all of them. This test is about lost writes, not that wait.
+			errs <- recordSwitch(dir, fmt.Sprintf("label:app%d", i), local("A"), local("B"), 0, time.Minute)
 		}()
 	}
 	wg.Wait()
