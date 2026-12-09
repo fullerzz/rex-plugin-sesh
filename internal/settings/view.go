@@ -151,8 +151,14 @@ type buttonMsg struct {
 // wheelMsg moves the form's selection by delta rows.
 type wheelMsg struct{ delta int }
 
+// scrollMsg scrolls the text of the dialog on top by delta rows.
+type scrollMsg struct{ delta int }
+
 // pointer applies a click or wheel turn that a handler sent.
 func (m Model) pointer(msg tea.Msg) (Model, tea.Cmd) {
+	if scroll, ok := msg.(scrollMsg); ok {
+		return m.scroll(scroll.delta), nil
+	}
 	if m.problem != "" {
 		return m, nil
 	}
@@ -221,12 +227,48 @@ func (m Model) wrapTo(s string, width int) []string {
 	return strings.Split(ansi.Hardwrap(s, max(1, width), true), "\n")
 }
 
-// scrolled shows lines from the offset that up and down move, clamped to
-// what fits.
-func (m Model) scrolled(lines []string) bloom.SlotNode {
+// scrolled shows lines from the offset that up, down and the wheel move,
+// clamped to what fits, and says where it is when they don't all fit.
+func (m Model) scrolled(lines []string) bloom.FlexNode {
 	rows := min(len(lines), m.bodyRows())
 	start := min(m.offset, max(0, len(lines)-rows))
-	return bloom.Fixed(rows, bloom.Scroll(bloom.Text(strings.Join(lines, "\n")).NoWrap(), start))
+	text := bloom.Scroll(bloom.Text(strings.Join(lines, "\n")).NoWrap(), start).
+		On(on.Scroll(func(_, dy int) tea.Cmd {
+			if dy == 0 {
+				return nil
+			}
+			return func() tea.Msg { return scrollMsg{delta: dy} }
+		}))
+	children := []bloom.Child{bloom.Fixed(rows, text)}
+	if rows < len(lines) {
+		_, muted, _, _ := m.styles()
+		where := fmt.Sprintf("↑/↓ scroll · lines %d–%d of %d", start+1, start+rows, len(lines))
+		children = append(children, bloom.Text(where).Style(muted).Truncate())
+	}
+	return bloom.Column(children...)
+}
+
+// scrollLines are the lines of the dialog on top that scroll, if it has any.
+func (m Model) scrollLines() []string {
+	width := m.dialogInner()
+	if m.width < minWidth || m.height < minHeight {
+		width = m.width
+	}
+	switch {
+	case m.problem != "":
+		return m.problemLines(width)
+	case m.mode == review:
+		return m.reviewLines()
+	case m.mode == migration:
+		return m.migrationLines()
+	}
+	return nil
+}
+
+// scroll moves the dialog's text by delta rows, no further than its end.
+func (m Model) scroll(delta int) Model {
+	m.offset = min(max(0, m.offset+delta), max(0, len(m.scrollLines())-m.bodyRows()))
+	return m
 }
 
 // dialog is a modal box over the form. dismiss, when set, is the key a click
@@ -240,7 +282,7 @@ func (m Model) dialog(border lipgloss.Style, title string, body []bloom.Child, b
 	layer := bloom.Layer(bloom.Box(border, bloom.Column(children...).Gap(1))).
 		Size(m.dialogWidth(), 0).Margin(1).Modal()
 	if dismiss != nil {
-		layer = layer.On(on.ClickOutside(send(*dismiss)))
+		layer = layer.On(on.ClickOutside(send(buttonMsg{screen: m.top(), key: *dismiss})))
 	}
 	return layer
 }
@@ -392,6 +434,11 @@ func control(v any, choices []string) string {
 	return display(v)
 }
 
+func (m Model) migrationLines() []string {
+	body := "Convert legacy config?\n\nSource: " + safe(m.migration.LegacyPath) + "\nDestination: " + safe(m.migration.NativePath) + "\n\nImports will be flattened. Formatting and defaults may be normalized. The source and imported files remain unchanged. An existing destination will not be overwritten."
+	return m.wrapTo(body, m.dialogInner())
+}
+
 // confirmText is the title and question of a discard or reload confirmation.
 func (m Model) confirmText() (title, question string) {
 	if m.mode == reloadConfirm {
@@ -411,15 +458,13 @@ func (m Model) problemLines(width int) []string {
 // layers are the dialogs open over the form, the top one last.
 func (m Model) layers() []bloom.LayerNode {
 	var layers []bloom.LayerNode
-	_, muted, text, _ := m.styles()
+	_, _, text, _ := m.styles()
 	accent := m.border(false)
 	switch m.mode {
 	case saving:
 		layers = append(layers, m.dialog(accent, "Saving…", nil, nil, nil))
 	case migration:
-		body := "Convert legacy config?\n\nSource: " + safe(m.migration.LegacyPath) + "\nDestination: " + safe(m.migration.NativePath) + "\n\nImports will be flattened. Formatting and defaults may be normalized. The source and imported files remain unchanged. An existing destination will not be overwritten."
-		lines := m.wrapTo(body, m.dialogInner())
-		layers = append(layers, m.dialog(accent, "Migrate settings", []bloom.Child{m.scrolled(lines), bloom.Text("↑/↓ scroll").Style(muted)}, m.modeButtons(), nil))
+		layers = append(layers, m.dialog(accent, "Migrate settings", []bloom.Child{m.scrolled(m.migrationLines())}, m.modeButtons(), nil))
 	case review:
 		lines := m.reviewLines()
 		layers = append(layers, m.dialog(accent, "Review changes", []bloom.Child{m.scrolled(lines)}, m.modeButtons(), &keyNo))

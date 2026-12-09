@@ -3,6 +3,9 @@ package settings
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"bloomfx.dev/bloom"
@@ -221,4 +224,90 @@ func TestShortTerminalKeepsDiscardChoices(t *testing.T) {
 			assert.Contains(t, view, "Discard unsaved edits", "at %dx%d", size.Width, size.Height)
 		}
 	}
+}
+
+func TestTextEditorOpensWithCursorInView(t *testing.T) {
+	lines := make([]string, 10)
+	for i := range lines {
+		lines[i] = "echo " + strconv.Itoa(i)
+	}
+	m, _ := openSized(t, "version = 1\n[workspace_defaults]\nstartup = \"\"\"\n"+strings.Join(lines, "\n")+"\"\"\"\n")
+	m = selectField(t, m, "workspace_defaults.startup")
+	m, _ = press(t, m, tea.KeyEnter, 0)
+	require.Equal(t, editing, m.mode)
+	require.Greater(t, len(lines), m.area.Height(), "the value is taller than the editor")
+	view := m.View()
+	require.NotNil(t, view.Cursor, "the opening frame shows where typing goes")
+	r, ok := m.ui.Frame().Rect(editorID)
+	require.True(t, ok)
+	assert.Less(t, view.Cursor.Y, r.Max.Y)
+	assert.Contains(t, ansi.Strip(view.Content), "echo 9", "the line being edited is in view")
+}
+
+func TestLateClickOutsideIgnoredOnceItsDialogCloses(t *testing.T) {
+	m, _ := openSized(t, "version = 1\n")
+	m = selectField(t, m, "naming.path_components")
+	m, _ = press(t, m, tea.KeyEnter, 0)
+	m.input.SetValue("0")
+	m, _ = press(t, m, tea.KeyEnter, 0)
+	require.NotEmpty(t, m.problem)
+	m.View()
+	outside := m.ui.ClickAt(0, 0)
+	require.NotNil(t, outside)
+	m, _ = press(t, m, tea.KeyEscape, 0)
+	require.Empty(t, m.problem)
+	next, _ := m.Update(outside())
+	m = next.(Model)
+	assert.Equal(t, editing, m.mode, "the message's dismissal does not cancel the editor beneath")
+	assert.Equal(t, "0", m.input.Value())
+}
+
+func TestHiddenReviewIgnoresEnter(t *testing.T) {
+	m, path := openSized(t, "version = 1\n")
+	m, _ = press(t, m, tea.KeyEnter, 0)
+	m, _ = press(t, m, 's', tea.ModCtrl)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 50, Height: 10})
+	m = next.(Model)
+	m, cmd := press(t, m, tea.KeyEnter, 0)
+	assert.Equal(t, review, m.mode, "below the minimum size the review is not drawn, so its buttons take no keys")
+	assert.Nil(t, cmd)
+	data, err := os.ReadFile(path) //nolint:gosec // Test-owned temporary file.
+	require.NoError(t, err)
+	assert.Equal(t, "version = 1\n", string(data))
+}
+
+func TestLongReviewScrollsWithWheelAndSaysSo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte("version = 1\n"), 0600))
+	m, err := Open(config.LoadOptions{Path: path}, nil)
+	require.NoError(t, err)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: minWidth, Height: minHeight})
+	m = next.(Model)
+	for range 7 {
+		m, _ = press(t, m, tea.KeyEnter, 0)
+		m, _ = press(t, m, tea.KeyDown, 0)
+	}
+	require.Len(t, m.changes(), 7)
+	m, _ = press(t, m, 's', tea.ModCtrl)
+	view := m.View()
+	content := ansi.Strip(view.Content)
+	assert.Contains(t, content, "lines 1–", "a clipped review says more follows")
+	lines := strings.Split(content, "\n")
+	y := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "picker.show_icons") })
+	require.GreaterOrEqual(t, y, 0)
+	cmd := view.OnMouse(tea.MouseWheelMsg{X: strings.Index(lines[y], "Show"), Y: y, Button: tea.MouseWheelDown})
+	require.NotNil(t, cmd)
+	msg := cmd()
+	for batch, ok := msg.(tea.BatchMsg); ok; batch, ok = msg.(tea.BatchMsg) {
+		require.Len(t, batch, 1)
+		msg = batch[0]()
+	}
+	next, _ = m.Update(msg)
+	m = next.(Model)
+	assert.Equal(t, 1, m.offset, "the wheel scrolls the review")
+	for range 50 {
+		m, _ = press(t, m, tea.KeyDown, 0)
+	}
+	m, _ = press(t, m, tea.KeyUp, 0)
+	assert.Less(t, m.offset, len(m.reviewLines())-m.bodyRows(), "scrolling stops at the end, so one up moves back at once")
 }

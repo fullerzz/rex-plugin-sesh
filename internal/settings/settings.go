@@ -188,7 +188,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:ireturn // Bu
 		m.area.SetWidth(m.dialogInner())
 		m.area.SetHeight(max(3, min(8, m.height-16)))
 		return m, nil
-	case rowMsg, itemMsg, wheelMsg:
+	case rowMsg, itemMsg, wheelMsg, scrollMsg:
 		return m.pointer(msg)
 	case buttonMsg:
 		if msg.screen != m.top() {
@@ -263,9 +263,9 @@ func (m Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) { //nolint:ireturn 
 		case "y":
 			return m.save(false)
 		case "up", "k":
-			m.offset = max(0, m.offset-1)
+			m = m.scroll(-1)
 		case "down", "j":
-			m.offset++
+			m = m.scroll(1)
 		}
 	case migration:
 		switch key {
@@ -274,9 +274,9 @@ func (m Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) { //nolint:ireturn 
 		case "esc", "n", "q":
 			return m.finish()
 		case "up":
-			m.offset = max(0, m.offset-1)
+			m = m.scroll(-1)
 		case "down":
-			m.offset++
+			m = m.scroll(1)
 		}
 	case form:
 		switch key {
@@ -345,9 +345,9 @@ func (m Model) problemKey(key string) (tea.Model, tea.Cmd) { //nolint:ireturn //
 		m.conflict = false
 		m.offset = 0
 	case "up", "k":
-		m.offset = max(0, m.offset-1)
+		m = m.scroll(-1)
 	case "down", "j":
-		m.offset++
+		m = m.scroll(1)
 	case "r":
 		if m.conflict {
 			m.problem = ""
@@ -391,8 +391,7 @@ func (m Model) editField(key string) (tea.Model, tea.Cmd) { //nolint:ireturn // 
 		m.input.SetValue(fmt.Sprint(f.value))
 		return m, m.input.Focus()
 	}
-	m.area.SetValue(encodeEditorText(fmt.Sprint(f.value)))
-	return m, m.area.Focus()
+	return m.openArea(fmt.Sprint(f.value))
 }
 
 func (m Model) editKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) { //nolint:ireturn // Bubble Tea model contract.
@@ -451,6 +450,16 @@ func (m Model) editKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) { //nolint:iret
 	return m, cmd
 }
 
+// openArea focuses the text editor on value, with its cursor at the end in
+// view. The textarea scrolls to its cursor only once Update has filled its
+// viewport, which SetValue does not do.
+func (m Model) openArea(value string) (tea.Model, tea.Cmd) { //nolint:ireturn // Bubble Tea model contract.
+	m.area.SetValue(encodeEditorText(value))
+	cmd := m.area.Focus()
+	m.area, _ = m.area.Update(nil)
+	return m, cmd
+}
+
 func (m Model) validateField(value any) error {
 	changes := m.changes()
 	changes[m.fields[m.cursor].key] = value
@@ -490,9 +499,8 @@ func (m Model) arrayKey(key string) (tea.Model, tea.Cmd) { //nolint:ireturn // B
 		if !m.listAdding {
 			value = m.list[m.listCursor]
 		}
-		m.area.SetValue(encodeEditorText(value))
 		m.mode = arrayEditing
-		return m, m.area.Focus()
+		return m.openArea(value)
 	case "ctrl+s":
 		// An empty list reuses an empty original so unset (nil) and [] stay
 		// unchanged; clearing a non-empty list saves an explicit [].
