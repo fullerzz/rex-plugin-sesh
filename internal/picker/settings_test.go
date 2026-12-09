@@ -3,6 +3,7 @@ package picker
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -301,4 +302,43 @@ func TestUnboundSettingsKeyKeepsListFocusWhileBusy(t *testing.T) {
 	assert.True(t, next.(teaModel).listFocused, "f2 does nothing while a close runs")
 	assert.False(t, next.(teaModel).settingsBusy)
 	assert.Nil(t, cmd)
+}
+
+// TestEmbeddedSettingsTakeClicks clicks the settings editor inside the
+// picker, where the picker's view passes on the editor's mouse handlers.
+func TestEmbeddedSettingsTakeClicks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	backend := &fakeBackend{openSettings: func() (settings.Model, error) { return settings.Open(config.LoadOptions{Path: path}, nil) }}
+	m := newTeaModel([]sessionmodel.Session{{Name: "alpha", Path: "/alpha"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true}, Backend: backend})
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 90, Height: 28})
+	updated, open := updated.(teaModel).Update(tea.KeyPressMsg{Code: tea.KeyF2})
+	require.NotNil(t, open)
+	updated, _ = updated.(teaModel).Update(open())
+	m = updated.(teaModel)
+	require.NotNil(t, m.settings)
+	assert.NotEqual(t, tea.MouseModeNone, m.View().MouseMode, "the terminal reports clicks to settings")
+
+	click := func(text string) {
+		t.Helper()
+		view := m.View()
+		y := slices.IndexFunc(strippedLines(view.Content), func(line string) bool { return strings.Contains(line, text) })
+		require.GreaterOrEqual(t, y, 0, "%q is on screen", text)
+		x := ansi.StringWidth(strippedLines(view.Content)[y][:strings.Index(strippedLines(view.Content)[y], text)])
+		var cmd tea.Cmd
+		for _, msg := range []tea.MouseMsg{tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft}} {
+			cmd = view.OnMouse(msg)
+			updated, _ := m.Update(msg)
+			m = updated.(teaModel)
+		}
+		require.NotNil(t, cmd, "clicking %q does something", text)
+		updated, _ := m.Update(previewResult(cmd))
+		m = updated.(teaModel)
+	}
+
+	click("Show icons")
+	assert.Contains(t, ansi.Strip(m.View().Content), "1 pending changes")
+	click("Review")
+	assert.Contains(t, ansi.Strip(m.View().Content), "Review changes")
+	click("Keep editing")
+	assert.NotContains(t, ansi.Strip(m.View().Content), "Review changes")
 }

@@ -133,6 +133,7 @@ func TestSettingsConflictPreservesDraftAndReloads(t *testing.T) {
 	m = next.(Model)
 	assert.NotEmpty(t, m.changes())
 	assert.True(t, m.conflict)
+	m.View() // the review and the message over it each draw their own buttons
 	m, _ = press(t, m, 'r', 0)
 	assert.Equal(t, reloadConfirm, m.mode)
 	m, cmd = press(t, m, 'y', 0)
@@ -150,6 +151,7 @@ func TestSettingsMigrationRequiresSeparateConfirmation(t *testing.T) {
 	m, err := Open(config.LoadOptions{Path: path}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, migration, m.mode)
+	assert.True(t, m.focus.Is(button{box: dialogButtonID, key: keyNo}.id()), "the migration opens on Cancel, which enter presses")
 	_, cmd := press(t, m, 'n', 0)
 	require.NotNil(t, cmd)
 	_, err = os.Stat(filepath.Join(dir, "config.toml"))
