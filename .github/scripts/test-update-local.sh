@@ -151,6 +151,12 @@ for line in 'rex.bind("ctrl+x", "sesh_picker")' '  key = "ctrl+x",'; do
     if update; then exit 1; fi
     cmp "$module" "$fixture/edited"
 done
+# So would a key that shares a line with another setup option.
+sed 's/^  bin = \(.*\),$/  bin = \1, last_key = "ctrl+x",/' "$fixture/marked" > "$module"
+grep -q '^  bin = .*, last_key = "ctrl+x",$' "$module"
+cp "$module" "$fixture/edited"
+if update; then exit 1; fi
+cmp "$module" "$fixture/edited"
 cp "$fixture/marked" "$module"
 
 # A broken new executable fails before Lua validation and restores the old copy.

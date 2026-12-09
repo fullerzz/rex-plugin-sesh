@@ -67,13 +67,13 @@ if [[ -f "$module" ]]; then
         !generated && /^local sesh = [(]function[(][)]$/ { ambiguous = 1 }
         !generated || suffix { print; next }
         /^-- User bindings$/ { suffix = 2; next }
-        /^local sesh = [(]function[(][)]$/ { shared = 1; next }
+        /^local sesh = [(]function[(][)]$/ { shared = wrapped = 1; next }
         shared && /^end[)][(][)]$/ { shared = 0; next }
         shared { next }
         /^  name = "sesh_last",$/ { last_action = 1 }
         last_action && /^}$/ { suffix = 1; next }
         /rex[.]bind[[:space:]]*[(]/ { ambiguous = 1 }
-        /^[[:space:]]*(key|last_key)[[:space:]]*=/ { ambiguous = 1 }
+        wrapped && /(^|[^[:alnum:]_])(key|last_key)[[:space:]]*=/ { ambiguous = 1 }
         END { if (ambiguous || (generated && !suffix)) exit 1 }
     ' "$module" > "$work/bindings" || {
         echo "Cannot safely separate actions from bindings in $module. Original kept." >&2
