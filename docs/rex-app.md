@@ -325,15 +325,18 @@ tag=vX.Y.Z
 version=${tag#v}
 dest=user@hostname
 gh release download "$tag" --repo fullerzz/rex-plugin-sesh \
-  --pattern "rex-sesh_${version}_windows_amd64.zip" --pattern checksums.txt
-shasum -a 256 --check --ignore-missing checksums.txt
-unzip -o "rex-sesh_${version}_windows_amd64.zip"
+  --pattern "rex-sesh_${version}_windows_amd64.zip" &&
+  gh attestation verify "rex-sesh_${version}_windows_amd64.zip" --repo fullerzz/rex-plugin-sesh \
+    --signer-workflow fullerzz/rex-plugin-sesh/.github/workflows/release.yml &&
+  unzip -o "rex-sesh_${version}_windows_amd64.zip"
 ssh "$dest" 'powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA\Programs\rex-sesh | Out-Null"' &&
 scp "rex-sesh_${version}_windows_amd64/bin/rex-sesh.exe" "$dest:AppData/Local/Programs/rex-sesh/rex-sesh.exe.new" &&
 ssh "$dest" 'powershell -NoProfile -Command "Remove-Item -Force -ErrorAction SilentlyContinue $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe.old; if (Test-Path $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe) { Move-Item -Force $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe.old }; Move-Item $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe.new $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe; & $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe --version"'
 ```
 
-The copy uploads beside the installed one as `rex-sesh.exe.new`. The `&&`
+`gh attestation verify` checks that the release workflow built the zip; see
+[Download a release binary](commands.md#download-a-release-binary). The copy
+uploads beside the installed one as `rex-sesh.exe.new`. The `&&`
 chain stops if a step fails, so only after the upload succeeds does the
 installed copy move aside to `rex-sesh.exe.old`,
 since Windows can rename a running `.exe` but not overwrite it. An interrupted

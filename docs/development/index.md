@@ -307,8 +307,12 @@ changelog first with `just preview-changelog vMAJOR.MINOR.PATCH`.
 The tag push starts the Release workflow. It tests the tag, builds
 `rex-sesh_VERSION_OS_ARCH.tar.gz` for Linux and macOS on amd64 and arm64, and
 `rex-sesh_VERSION_windows_amd64.zip` with `bin/rex-sesh.exe`, with
-`checksums.txt` for all of them. It writes the release notes and publishes the
-GitHub release.
+`checksums.txt` for all of them. It attests each archive and the binary inside
+it, and attaches the signed attestation bundle,
+`rex-sesh_VERSION.sigstore.json`. It writes the release notes and publishes the
+GitHub release. See
+[Download a release binary](../commands.md#download-a-release-binary) to verify
+the assets.
 
 The changelog starts at the Rex fork. `.github/scripts/changelog-range.sh`
 holds the last Herdr commit and gives every git-cliff call its commit range, so

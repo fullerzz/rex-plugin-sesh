@@ -88,6 +88,25 @@ if ! grep -Fq 'cp README.md LICENSE "dist/work/${name}/"' "$workflow"; then
   exit 1
 fi
 # shellcheck disable=SC2016 # Match the workflow's literal shell variables.
+if ! grep -Fq 'cat dist/release/checksums.txt' "$workflow" ||
+  ! grep -Fq '(cd dist/work && sha256sum -- */bin/rex-sesh */bin/rex-sesh.exe)' "$workflow" ||
+  ! grep -Fq 'grep -Fxq "${archive_digest}  ${smoke_name}.tar.gz"' "$workflow" ||
+  ! grep -Fq 'grep -Fxq "${binary_digest}  ${smoke_name}/bin/rex-sesh"' "$workflow" ||
+  ! grep -Fq 'subject-checksums: dist/work/attestation-subjects.txt' "$workflow"; then
+  echo 'release attestation must cover the packaged binaries as well as the archives' >&2
+  exit 1
+fi
+# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
+if ! grep -Fq 'cp "$BUNDLE_PATH" "dist/release/rex-sesh_${VERSION}.sigstore.json"' "$workflow"; then
+  echo 'release assets must include the attestation bundle' >&2
+  exit 1
+fi
+# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
+if ! grep -Fq 'echo "gh attestation verify ${archive} --repo ${GITHUB_REPOSITORY} --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml"' "$workflow"; then
+  echo 'generated install instructions must verify the archive provenance' >&2
+  exit 1
+fi
+# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
 if ! grep -Fq 'test "$("$binary" --version)" = "rex-sesh ${version}"' "$workflow"; then
   echo 'release workflow must verify the packaged binary version' >&2
   exit 1

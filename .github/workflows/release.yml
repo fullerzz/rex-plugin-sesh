@@ -209,17 +209,41 @@ jobs:
           test -s "$smoke_dir/list.json"
           (cd dist/release && sha256sum -- *.tar.gz *.zip > checksums.txt)
           grep -Fq "  ${windows_name}.zip" dist/release/checksums.txt
+          # Attest each archive and the binary inside it, named by its path
+          # after extraction, so either one verifies.
+          {
+            cat dist/release/checksums.txt
+            (cd dist/work && sha256sum -- */bin/rex-sesh */bin/rex-sesh.exe)
+          } > dist/work/attestation-subjects.txt
+          archive_digest=$(sha256sum -- "dist/release/${smoke_name}.tar.gz" | cut -d ' ' -f 1)
+          grep -Fxq "${archive_digest}  ${smoke_name}.tar.gz" \
+            dist/work/attestation-subjects.txt
+          binary_digest=$(sha256sum -- "$binary" | cut -d ' ' -f 1)
+          grep -Fxq "${binary_digest}  ${smoke_name}/bin/rex-sesh" \
+            dist/work/attestation-subjects.txt
+          grep -Fq "  ${windows_name}/bin/rex-sesh.exe" dist/work/attestation-subjects.txt
 
       # Artifact attestations work only in public repositories on GitHub Free,
       # Pro and Team plans; private repositories need GitHub Enterprise Cloud.
-      # This repository is private on a personal account, so the step runs only
-      # once the repository is public, and a private release doesn't fail.
+      # The steps are skipped in a private copy so its release doesn't fail.
       # https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations
       - name: Attest build provenance
+        id: attest
         if: github.event.repository.visibility == 'public'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
-          subject-checksums: dist/release/checksums.txt
+          subject-checksums: dist/work/attestation-subjects.txt
+
+      - name: Attach attestation bundle
+        if: github.event.repository.visibility == 'public'
+        shell: bash
+        env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          test -s "$BUNDLE_PATH"
+          cp "$BUNDLE_PATH" "dist/release/rex-sesh_${VERSION}.sigstore.json"
 
       - name: Resolve changelog range
         id: changelog-range
@@ -280,6 +304,7 @@ jobs:
             echo '```bash'
             echo "gh release download ${tag} --repo ${GITHUB_REPOSITORY} --pattern '${archive}' --pattern checksums.txt"
             echo "shasum -a 256 --check --ignore-missing checksums.txt"
+            echo "gh attestation verify ${archive} --repo ${GITHUB_REPOSITORY} --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml"
             echo "tar -xzf ${archive}"
             echo "mkdir -p ~/.local/bin"
             echo "install -m 755 ${archive%.tar.gz}/bin/rex-sesh ~/.local/bin/rex-sesh"
