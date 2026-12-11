@@ -280,6 +280,7 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
           VERSION: ${{ steps.meta.outputs.version }}
           COMMIT: ${{ needs.test.outputs.commit }}
+          ATTESTED: ${{ steps.attest.outcome == 'success' }}
         run: |
           set -euo pipefail
           tag="$TAG"
@@ -302,12 +303,16 @@ jobs:
             echo "\`~/.local/bin/rex-sesh\`:"
             echo
             echo '```bash'
-            echo "gh release download ${tag} --repo ${GITHUB_REPOSITORY} --pattern '${archive}' --pattern checksums.txt"
-            echo "shasum -a 256 --check --ignore-missing checksums.txt"
-            echo "gh attestation verify ${archive} --repo ${GITHUB_REPOSITORY} --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml"
-            echo "tar -xzf ${archive}"
-            echo "mkdir -p ~/.local/bin"
-            echo "install -m 755 ${archive%.tar.gz}/bin/rex-sesh ~/.local/bin/rex-sesh"
+            # The commands are chained with && so a failed check stops the
+            # install. A private copy has no attestation to verify.
+            echo "gh release download ${tag} --repo ${GITHUB_REPOSITORY} --pattern '${archive}' --pattern checksums.txt &&"
+            echo "  shasum -a 256 --check --ignore-missing checksums.txt &&"
+            if [ "$ATTESTED" = true ]; then
+              echo "  gh attestation verify ${archive} --repo ${GITHUB_REPOSITORY} --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml &&"
+            fi
+            echo "  tar -xzf ${archive} &&"
+            echo "  mkdir -p ~/.local/bin &&"
+            echo "  install -m 755 ${archive%.tar.gz}/bin/rex-sesh ~/.local/bin/rex-sesh"
             echo '```'
             echo
             cat <<'NOTES'

@@ -102,11 +102,6 @@ if ! grep -Fq 'cp "$BUNDLE_PATH" "dist/release/rex-sesh_${VERSION}.sigstore.json
   exit 1
 fi
 # shellcheck disable=SC2016 # Match the workflow's literal shell variables.
-if ! grep -Fq 'echo "gh attestation verify ${archive} --repo ${GITHUB_REPOSITORY} --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml"' "$workflow"; then
-  echo 'generated install instructions must verify the archive provenance' >&2
-  exit 1
-fi
-# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
 if ! grep -Fq 'test "$("$binary" --version)" = "rex-sesh ${version}"' "$workflow"; then
   echo 'release workflow must verify the packaged binary version' >&2
   exit 1
@@ -115,17 +110,87 @@ if ! grep -Fq -- '--config testdata/rex-sesh.toml' "$workflow"; then
   echo 'release workflow must smoke-test list with the rex-sesh fixture' >&2
   exit 1
 fi
-# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
-if ! grep -Fq "echo \"gh release download \${tag} --repo \${GITHUB_REPOSITORY} --pattern '\${archive}' --pattern checksums.txt\"" "$workflow"; then
-  echo 'generated install instructions must download the release tag' >&2
-  exit 1
-fi
 if ! grep -Fxq "          ~/.local/bin/rex-sesh lua --key 'ctrl+a>s' > ~/.config/rex/sesh.lua" "$workflow"; then
   echo 'generated install instructions must set up Rex with rex-sesh lua from the installed binary' >&2
   exit 1
 fi
 if grep -Eqi 'herdr plugin install|herdr-plugin\.toml' "$workflow" "$changelog_workflow" "$justfile"; then
   echo 'release tooling must not use the Herdr plugin manifest or installer' >&2
+  exit 1
+fi
+
+# Run the workflow's notes step, then run the install commands it prints the
+# way a pasted block runs: without set -e, with stubs for the real commands.
+awk '
+  /- name: Generate release notes/ { step = 1; next }
+  step && /run: \|/ { script = 1; next }
+  script && /^      - name:/ { exit }
+  script { sub(/^          /, ""); print }
+' "$workflow" >"$tmp/generate-notes.sh"
+install_stubs="$tmp/install-stubs"
+install_log="$tmp/install.log"
+mkdir -p "$install_stubs"
+# shellcheck disable=SC2016 # Write literal shell variables into the stub.
+printf '%s\n' \
+  '#!/usr/bin/env bash' \
+  'name=${0##*/}' \
+  'echo "$name $*" >>"$RELEASE_TEST_LOG"' \
+  'case "$name $*" in "${RELEASE_TEST_FAIL:-none}"*) exit 1 ;; esac' \
+  >"$install_stubs/gh"
+chmod +x "$install_stubs/gh"
+for stub in shasum tar mkdir install; do
+  cp "$install_stubs/gh" "$install_stubs/$stub"
+done
+
+# render_install_block ATTESTED writes the notes and extracts their first
+# bash block, the install commands.
+render_install_block() {
+  rm -rf "$tmp/notes"
+  mkdir -p "$tmp/notes/dist/release"
+  printf '## v1.2.3 - 2026-01-01\n' >"$tmp/notes/dist/release/CHANGELOG.md"
+  (
+    cd "$tmp/notes"
+    TAG=v1.2.3 VERSION=1.2.3 COMMIT=abc123 GITHUB_REPOSITORY=owner/repo ATTESTED=$1 \
+      bash "$tmp/generate-notes.sh"
+  )
+  # shellcheck disable=SC2016 # The backticks are Markdown fences, not shell.
+  awk '
+    /^```bash$/ && !seen { block = 1; seen = 1; next }
+    block && /^```$/ { exit }
+    block
+  ' "$tmp/notes/dist/release/RELEASE_NOTES.md" >"$tmp/install-block.sh"
+}
+
+# run_install_block [COMMAND] runs the block; a stub whose command line starts
+# with COMMAND fails.
+run_install_block() {
+  : >"$install_log"
+  HOME="$tmp/home" PATH="$install_stubs:$PATH" RELEASE_TEST_LOG="$install_log" \
+    RELEASE_TEST_FAIL=${1:-} bash "$tmp/install-block.sh"
+}
+
+render_install_block true
+if run_install_block 'gh attestation verify' ||
+  ! grep -Fxq 'gh attestation verify rex-sesh_1.2.3_darwin_arm64.tar.gz --repo owner/repo --signer-workflow owner/repo/.github/workflows/release.yml' "$install_log" ||
+  grep -Eq '^(tar|mkdir|install) ' "$install_log"; then
+  echo 'generated install instructions must not extract an archive that fails provenance verification' >&2
+  exit 1
+fi
+if run_install_block shasum || grep -Eq '^(gh attestation|tar|mkdir|install) ' "$install_log"; then
+  echo 'generated install instructions must stop at a failed checksum' >&2
+  exit 1
+fi
+if ! run_install_block ||
+  ! grep -Fxq 'gh release download v1.2.3 --repo owner/repo --pattern rex-sesh_1.2.3_darwin_arm64.tar.gz --pattern checksums.txt' "$install_log" ||
+  ! grep -Fxq "install -m 755 rex-sesh_1.2.3_darwin_arm64/bin/rex-sesh $tmp/home/.local/bin/rex-sesh" "$install_log"; then
+  echo 'generated install instructions must download the release tag and install its binary' >&2
+  exit 1
+fi
+render_install_block false
+if ! run_install_block ||
+  grep -Fq 'gh attestation' "$install_log" ||
+  ! grep -q '^install ' "$install_log"; then
+  echo 'a release without attestations must install without a provenance check' >&2
   exit 1
 fi
 

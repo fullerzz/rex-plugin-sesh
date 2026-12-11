@@ -66,8 +66,13 @@ gh release download "v${version}" --repo fullerzz/rex-plugin-sesh \
     --signer-workflow "$signer" --bundle "rex-sesh_${version}.sigstore.json"
 ```
 
-v0.1.0 has no build provenance and no bundle. Its `checksums.txt` only shows
-that an archive downloaded intact.
+`gh` still fetches Sigstore's trusted root. To verify on a machine with no
+network, save the root while online with
+`gh attestation trusted-root > trusted_root.jsonl`, copy it over with the
+archive and the bundle, and add `--custom-trusted-root trusted_root.jsonl`.
+
+v0.1.0 has no Windows zip, no build provenance and no bundle. Its
+`checksums.txt` only shows that an archive downloaded intact.
 
 ## Command reference
 

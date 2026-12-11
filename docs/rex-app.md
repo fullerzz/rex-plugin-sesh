@@ -328,7 +328,7 @@ gh release download "$tag" --repo fullerzz/rex-plugin-sesh \
   --pattern "rex-sesh_${version}_windows_amd64.zip" &&
   gh attestation verify "rex-sesh_${version}_windows_amd64.zip" --repo fullerzz/rex-plugin-sesh \
     --signer-workflow fullerzz/rex-plugin-sesh/.github/workflows/release.yml &&
-  unzip -o "rex-sesh_${version}_windows_amd64.zip"
+  unzip -o "rex-sesh_${version}_windows_amd64.zip" &&
 ssh "$dest" 'powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA\Programs\rex-sesh | Out-Null"' &&
 scp "rex-sesh_${version}_windows_amd64/bin/rex-sesh.exe" "$dest:AppData/Local/Programs/rex-sesh/rex-sesh.exe.new" &&
 ssh "$dest" 'powershell -NoProfile -Command "Remove-Item -Force -ErrorAction SilentlyContinue $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe.old; if (Test-Path $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe) { Move-Item -Force $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe.old }; Move-Item $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe.new $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe; & $env:LOCALAPPDATA\Programs\rex-sesh\rex-sesh.exe --version"'
