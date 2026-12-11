@@ -28,6 +28,52 @@ TARGET`. Run `rex-sesh` with no arguments to list the commands. Add `-h` to
 `picker`, `list`, `preview`, `lua`, `config edit` or `config migrate` to list
 its flags.
 
+## Download a release binary
+
+Each [GitHub release](https://github.com/fullerzz/rex-plugin-sesh/releases)
+attaches `rex-sesh_<version>_<os>_<arch>.tar.gz` archives for Linux and macOS
+on `amd64` and `arm64`, and `rex-sesh_<version>_windows_amd64.zip`. Each
+archive holds `bin/rex-sesh`, or `bin/rex-sesh.exe` on Windows. The release
+workflow builds them in GitHub Actions and records signed build provenance.
+Verify an archive and the binary inside it with the
+[GitHub CLI](https://cli.github.com/) before running it:
+
+```bash
+version=X.Y.Z
+archive="rex-sesh_${version}_darwin_arm64"
+signer=fullerzz/rex-plugin-sesh/.github/workflows/release.yml
+gh release download "v${version}" --repo fullerzz/rex-plugin-sesh \
+  --pattern "${archive}.tar.gz" &&
+  gh attestation verify "${archive}.tar.gz" --repo fullerzz/rex-plugin-sesh \
+    --signer-workflow "$signer" &&
+  tar -xzf "${archive}.tar.gz" &&
+  gh attestation verify "${archive}/bin/rex-sesh" --repo fullerzz/rex-plugin-sesh \
+    --signer-workflow "$signer"
+```
+
+Each command runs only if the one before it succeeds, so an archive that fails
+verification is never extracted. `--signer-workflow` accepts only provenance
+signed by the release workflow, not by another workflow in the repository.
+
+Each release also attaches `rex-sesh_<version>.sigstore.json`, the signed
+attestation bundle. Pass it with `--bundle` to verify without fetching
+attestations from GitHub:
+
+```bash
+gh release download "v${version}" --repo fullerzz/rex-plugin-sesh \
+  --pattern "rex-sesh_${version}.sigstore.json" &&
+  gh attestation verify "${archive}.tar.gz" --repo fullerzz/rex-plugin-sesh \
+    --signer-workflow "$signer" --bundle "rex-sesh_${version}.sigstore.json"
+```
+
+`gh` still fetches Sigstore's trusted root. To verify on a machine with no
+network, save the root while online with
+`gh attestation trusted-root > trusted_root.jsonl`, copy it over with the
+archive and the bundle, and add `--custom-trusted-root trusted_root.jsonl`.
+
+v0.1.0 has no Windows zip, no build provenance and no bundle. Its
+`checksums.txt` only shows that an archive downloaded intact.
+
 ## Command reference
 
 | Command | Purpose |
