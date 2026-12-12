@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Verify rex-sesh
 
-Read the [feature map](features/README.md) and choose the entry points affected by the change. The fixture journey runs anywhere the project builds. The interactive journey needs a Rex terminal, an installed action and Remote Control already enabled. Leave that setting and the user's Rex config alone.
+Read the [feature map](features/README.md) and choose the entry points affected by the change. The fixture journey runs anywhere the project builds. The private close check needs a local Rex CLI. The installed action journey needs a Rex terminal, an installed action and Remote Control already enabled. Leave that setting and the user's Rex config alone.
 
 ## Launch
 
@@ -22,7 +22,7 @@ Use the pinned build tools from mise, plus zoxide for the fixture. The CLI needs
 
 ## Doctor
 
-Run `"$TARGET_REPO/bin/rex-sesh" --version`. For the live journey run `rex --autostart=false whoami --json` and confirm the session and block match the caller's `REX_SESSION` and `REX_BLOCK`. Check `rex actions` for `sesh_picker`; use `rex keymap` to identify the installed binding. If Remote Control is unavailable or the action is missing, report the live entry point blocked. Keep one driver per live tab.
+Run `"$TARGET_REPO/bin/rex-sesh" --version`. For the live journey run `rex --autostart=false whoami --json` and require a session ID and a block matching `REX_BLOCK`. Compare `REX_SESSION` only if set. A full block ID identifies its containing session. Check `rex actions` for `sesh_picker`; use `rex keymap` to identify the installed binding. If Remote Control is unavailable or the action is missing, report the live entry point blocked. Keep one driver per live tab.
 
 ## Drive
 
@@ -32,6 +32,15 @@ Run `"$TARGET_REPO/bin/rex-sesh" --version`. For the live journey run `rex --aut
 
 The helper launches with empty private state, validates a fixture config and exercises both catalog commands. Its `passed` file means the row, configuration and cleanup checks succeeded. For rendered rows, keys and cancellation, follow [the live picker journey](features/picker.md). The installed action may reference a different binary than the checkout. Inspect its generated module before attributing installed-action results to a build.
 
+For settings and confirmed close on POSIX, run the checkout on a private Rex server with Bash, jq and shasum. Use a new proof directory under the successful fixture run.
+
+```sh
+"$VERIFY_DIR/scripts/close.sh" "$TARGET_REPO" "$EVIDENCE/close"
+test "$(cat "$EVIDENCE/close/exit")" = 0
+```
+
+Never confirm a close on a user server. The helper targets its own empty Unix socket, uses temporary state and stops the server on exit. Check the [picker frames](features/picker.md#isolated-close) and the recorded picker exit code. A sandbox that prevents Rex from creating its startup lock or socket blocks this check.
+
 **Refuse Enter, clicking a row, or any `session.select` on a real session ID unless the user explicitly requests a live switch.** This includes the current row. A directory selection can create a session and update zoxide. Have the user confirm the visible destination for authorized switches. Rex has no API for which session the app is showing.
 
 ## Evidence
@@ -40,7 +49,7 @@ Each isolated invocation uses a new evidence directory. Keep its command log, ve
 
 ## Cleanup
 
-The helper removes its temporary runtime on success or exception. Confirm the evidence survived with `test -f "$EVIDENCE/passed"` and inspect the directory for leftover `runtime-*` after interruption. Live drives have separate teardown: send Esc only to the recorded picker block, confirm it disappeared, and clean up only sessions created by your own authorized probe. Keep proof files after teardown.
+The helper removes its temporary runtime on success or exception. Confirm the evidence survived with `test -f "$EVIDENCE/passed"` and inspect the directory for leftover `runtime-*` after interruption. Live drives have separate teardown: send Esc only to the recorded picker block, confirm it disappeared, and clean up only sessions created by your own authorized probe. If a confirmation is visible, Esc dismisses it. Inspect the next frame before using Esc again. Keep proof files after teardown.
 
 ## Helpers
 

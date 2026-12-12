@@ -10,7 +10,7 @@ Run `rex-sesh list --json` or `rex-sesh picker --json`. Open the native picker t
 
 ## Driving it with the CLI
 
-Run the helper in [Drive](../SKILL.md#drive). Inspect `list.out` and `picker.out`. The two Rex rows carry session IDs, the current one is attached, and the host row has machine `fixture-host`. Two paths ending in `docs` retain their distinguishing parents. The directory named `api` yields to the open session even though their paths differ. The helper checks the config bytes and registered directories after the drive.
+Run the helper in [Drive](../SKILL.md#drive). Inspect `list.out` and `picker.out`. Both outputs include Rex IDs and the host label `fixture-host`. Only `picker.out` marks the calling block's session as attached. `list.out` must stay independent of the caller because it can be cached. Two paths ending in `docs` retain their distinguishing parents. The directory named `api` yields to the open session even though their paths differ. The helper checks the config bytes and registered directories after the drive.
 
 For the installed environment capture `"$TARGET_REPO/bin/rex-sesh" picker --json` and stderr separately. Match session IDs with `rex ls --json` on the corresponding server. Under default order, require each host group before the directories. Compare the names with the private live picker frame, where host rows display as `[host] name`.
 
