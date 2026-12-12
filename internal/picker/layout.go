@@ -211,17 +211,28 @@ func (m teaModel) pickerLayers(width int) []bloom.LayerNode {
 	if smear, ok := m.smearLayer(); ok {
 		layers = append(layers, smear)
 	}
-	if s := m.pendingClose; s != nil {
-		title := fmt.Sprintf("Close %q?", s.DisplayName())
-		body := strings.Join([]string{
-			sectionStyle.Render(ansi.Truncate(title, max(1, width-6), "…")),
-			s.SessionID,
-			"All programs in this session will stop.",
-			helpStyle.Render("y close · esc cancel"),
-		}, "\n")
+	if m.pendingClose != nil {
+		body, _ := m.closePrompt()
 		layers = append(layers, bloom.Layer(bloom.Box(closingPanel().Padding(0, 1), bloom.Text(body))).Modal())
 	}
 	return layers
+}
+
+// Drawing and accepting a close must agree after every terminal resize.
+func (m teaModel) closePrompt() (string, bool) {
+	s := m.pendingClose
+	width := m.contentWidth() + horizontalPadding*2 - 4 // border and padding
+	title := fmt.Sprintf("Close %q?", s.DisplayName())
+	body := strings.Join([]string{
+		sectionStyle.Render(ansi.Truncate(title, max(1, width), "…")),
+		s.SessionID,
+		"All programs in this session will stop.",
+		helpStyle.Render("y close · esc cancel"),
+	}, "\n")
+	if lipgloss.Width(body) > width || lipgloss.Height(body)+2 > m.windowHeight() {
+		return "Resize to close · esc cancel", false
+	}
+	return body, true
 }
 
 // footer is the footer line, with its settings link clickable while the

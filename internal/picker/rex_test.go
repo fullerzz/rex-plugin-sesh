@@ -66,6 +66,53 @@ func TestCloseConfirmationDistinguishesDuplicateLabels(t *testing.T) {
 	}
 }
 
+func TestCloseNeedsVisibleConfirmationAfterResize(t *testing.T) {
+	row := model.Session{Source: "rex", Name: "api", SessionID: "session:01a1b790-0e60-776e-9d92-8ecb21782325"}
+	m := newTeaModel([]model.Session{row}, Options{Backend: &fakeBackend{}})
+	m.width, m.height = 80, 14
+	next, _ := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	yes := tea.KeyPressMsg{Code: 'y', Text: "y"}
+	for _, size := range []tea.WindowSizeMsg{{Width: 40, Height: 4}, {Width: 36, Height: 7}, {Width: 80, Height: 5}} {
+		next, _ = next.Update(size)
+		require.Contains(t, ansi.Strip(next.View().Content), "Resize")
+		next, _ = next.Update(yes)
+		assert.Empty(t, next.(teaModel).closingSessionID)
+		require.NotNil(t, next.(teaModel).pendingClose)
+	}
+	next, _ = next.Update(tea.WindowSizeMsg{Width: 48, Height: 6})
+	view := ansi.Strip(next.View().Content)
+	require.Contains(t, view, row.SessionID)
+	require.Contains(t, view, "All programs in this session will stop.")
+	require.Contains(t, view, "y close · esc cancel")
+	next, cmd := next.Update(yes)
+	require.NotNil(t, cmd)
+	assert.Equal(t, row.SessionID, next.(teaModel).closingSessionID)
+}
+
+func TestCloseWaitsForHostDiscovery(t *testing.T) {
+	rows := []model.Session{{Source: "rex", Name: "api", SessionID: "session:1"}}
+	closed := false
+	m := newTeaModel(rows, Options{
+		LoadSessions: func() (ReloadResult, error) { return ReloadResult{Sessions: rows}, nil },
+		Backend: &fakeBackend{closeWorkspace: func(context.Context, string) error {
+			closed = true
+			return nil
+		}},
+	})
+	key := tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl}
+	next, cmd := m.Update(key)
+	if cmd != nil {
+		executeTeaCommand(cmd)
+	}
+	assert.Nil(t, next.(teaModel).pendingClose)
+	assert.Contains(t, next.(teaModel).closeError, "host discovery")
+	assert.False(t, closed)
+
+	next, _ = next.Update(sessionsLoadedMsg{result: ReloadResult{Sessions: rows}})
+	next, _ = next.Update(key)
+	assert.NotNil(t, next.(teaModel).pendingClose)
+}
+
 func TestCloseProtectsPickerSession(t *testing.T) {
 	m := newTeaModel([]model.Session{{Source: "rex", SessionID: "session:1", Attached: true}}, Options{Backend: &fakeBackend{}})
 	next, _ := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})

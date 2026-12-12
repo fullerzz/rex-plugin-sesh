@@ -177,11 +177,11 @@ func TestPickerCloseTargetsExactSessionOnSelectedHost(t *testing.T) {
 	t.Setenv("REX_SESSION", "session:2")
 	t.Setenv("REX_BLOCK", "block:2")
 	cache := state.SessionCachePath(stateDir())
-	useFakeRex(t, `case "$*" in
+	log := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("CLOSE_LOG", log)
+	useFakeRex(t, `echo "$*" >> "$CLOSE_LOG"
+	case "$*" in
 	'--autostart=false whoami --json') echo '{"session_id":"session:2","block_id":"block:2"}' ;;
-	'--autostart=false -S build api call session.destroy {"session_id":"session:1"}') ;;
-	'--autostart=false api call session.destroy {"session_id":"session:1"}') ;;
-	*) echo "unexpected call $*" >&2; exit 1 ;;
 	esac`)
 	b := &pickerBackend{app: &App{opened: map[string]string{"/api": "session:1", "/web": "session:2"}}}
 	s := model.Session{Source: "rex", Machine: "build", Name: "api", SessionID: "session:1"}
@@ -194,9 +194,17 @@ func TestPickerCloseTargetsExactSessionOnSelectedHost(t *testing.T) {
 	require.NoError(t, b.CloseWorkspace(t.Context(), s))
 	assert.NoFileExists(t, cache)
 	assert.Equal(t, map[string]string{"/web": "session:2"}, b.app.opened)
+	//nolint:gosec // The fake Rex writes this log in the test's private directory.
+	calls, err := os.ReadFile(log)
+	require.NoError(t, err)
+	assert.Equal(t, `--autostart=false -S build api call session.destroy {"session_id":"session:1"}
+--autostart=false whoami --json
+--autostart=false api call session.destroy {"session_id":"session:1"}
+`, string(calls))
 }
 
 func TestPickerCloseRefusesUnsafeLocalTarget(t *testing.T) {
+	t.Setenv("REX_SERVER", "unix:///fixture")
 	t.Setenv("REX_SESH_STATE_DIR", t.TempDir())
 	log := filepath.Join(t.TempDir(), "destroy")
 	t.Setenv("DESTROY_LOG", log)
@@ -205,6 +213,7 @@ func TestPickerCloseRefusesUnsafeLocalTarget(t *testing.T) {
 	*) echo "$*" >> "$DESTROY_LOG" ;;
 	esac`)
 	for _, tc := range []struct{ name, session, block, location string }{
+		{"server only", "", "", "{}"},
 		{"missing block", "session:1", "", "{}"},
 		{"unknown caller", "", "block:1", "{}"},
 		{"missing view", "", "block:1", `{"block_id":"block:1","session_id":"session:1"}`},
@@ -217,6 +226,9 @@ func TestPickerCloseRefusesUnsafeLocalTarget(t *testing.T) {
 			b := &pickerBackend{app: &App{}}
 			err := b.CloseWorkspace(t.Context(), model.Session{Source: "rex", SessionID: "session:1"})
 			require.Error(t, err)
+			if tc.session == "" && tc.block == "" {
+				require.ErrorContains(t, err, "open the picker inside Rex")
+			}
 			assert.NoFileExists(t, log)
 		})
 	}

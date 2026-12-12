@@ -1044,11 +1044,15 @@ func (m teaModel) requestClose() (teaModel, tea.Cmd) {
 }
 
 func (m teaModel) confirmClose(key string) (teaModel, tea.Cmd) {
-	current := *m.pendingClose
-	m.pendingClose = nil
 	if key != "y" {
+		m.pendingClose = nil
 		return m, nil
 	}
+	if _, fits := m.closePrompt(); !fits {
+		return m, nil
+	}
+	current := *m.pendingClose
+	m.pendingClose = nil
 	m.closingSessionID = current.Ref()
 	m.closeError = ""
 	m = m.cancelActivePreview()

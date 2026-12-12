@@ -322,6 +322,9 @@ func (c *Client) CallerSession(ctx context.Context, blockID string) (string, err
 	if err := json.Unmarshal(out, &location); err != nil {
 		return "", fmt.Errorf("decode rex whoami: %w", err)
 	}
+	if location.SessionID == "" && blockID == "" {
+		return "", errors.New("open the picker inside Rex to close a local session")
+	}
 	if location.SessionID == "" || (blockID != "" && location.BlockID != blockID) {
 		return "", errors.New("cannot verify the session running the picker")
 	}

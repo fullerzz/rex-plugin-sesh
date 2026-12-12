@@ -43,7 +43,9 @@ Click the underlined **settings** to open the settings editor.
 ### Closing a session
 
 Check the name, host and session ID in the confirmation prompt. The ID
-distinguishes sessions with the same name. The session running the
+distinguishes sessions with the same name. If the prompt asks you to resize,
+enlarge the pane until the ID, warning and keys are visible before pressing ++y++.
+The session running the
 picker and directory rows cannot be closed. After a successful close the
 picker refreshes the list and keeps your filter. A directory may reappear
 where the session used to be.
