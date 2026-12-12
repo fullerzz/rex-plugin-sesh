@@ -132,7 +132,7 @@ var renderPreview = previewpkg.Render
 var renderPanePreview = previewpkg.RenderPane
 
 type Backend interface {
-	CloseWorkspace(context.Context, string) error
+	CloseWorkspace(context.Context, sessionmodel.Session) error
 	ReloadPicker(context.Context) (ReloadResult, error)
 	// RefreshAgentStatuses maps Rex sessions, by Session.Ref, to their status.
 	RefreshAgentStatuses() (map[string]string, error)
@@ -168,15 +168,12 @@ type DisplayOptions struct {
 	DisableWorktreeIconReplacement bool
 	LastWorkspaceLabel             *string
 	HideLastWorkspace              bool
-	// DisableClose refuses ctrl+x and leaves it out of the footer, for a
-	// backend that cannot close sessions.
-	DisableClose              bool
-	HideLastWorkspacePath     bool
-	SeparatorAware            bool
-	DisableHomePrioritization bool
-	HidePath                  bool
-	HidePreview               bool
-	PreviewMode               string
+	HideLastWorkspacePath          bool
+	SeparatorAware                 bool
+	DisableHomePrioritization      bool
+	HidePath                       bool
+	HidePreview                    bool
+	PreviewMode                    string
 	// Intro names the launch animation; empty and config.IntroNone play none.
 	Intro                 string
 	DefaultPreviewCommand string
@@ -272,7 +269,7 @@ type teaModel struct {
 	showIcons               bool
 	replaceWorktreeIcon     bool
 	hideLastWorkspace       bool
-	disableClose            bool
+	pendingClose            *sessionmodel.Session
 	hideLastWorkspacePath   bool
 	sessionOrder            []string
 	recentSessionIDs        []string
@@ -425,7 +422,6 @@ func newTeaModel(items []sessionmodel.Session, opts Options) teaModel {
 		showIcons:             opts.ShowIcons,
 		replaceWorktreeIcon:   !opts.DisableWorktreeIconReplacement,
 		hideLastWorkspace:     opts.HideLastWorkspace,
-		disableClose:          opts.DisableClose,
 		hideLastWorkspacePath: opts.HideLastWorkspacePath,
 		sessionOrder:          order,
 		recentSessionIDs:      append([]string(nil), opts.RecentSessionIDs...),
@@ -686,6 +682,14 @@ func (m teaModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.refreshPreview()
 	}
 
+	if m.pendingClose != nil {
+		switch event := msg.(type) {
+		case tea.KeyPressMsg:
+			return m.confirmClose(event.String())
+		case tea.MouseMsg, tea.PasteMsg, workspaceClickedMsg, settingsClickedMsg:
+			return m, nil
+		}
+	}
 	if next, cmd, handled := m.updateSettings(msg); handled {
 		return next, cmd
 	}
@@ -827,10 +831,11 @@ func (m teaModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			remaining := m.list.All[:0]
 			for _, item := range m.list.All {
-				if item.Source == "rex" && item.SessionID == closed.sessionID {
+				if item.Source == "rex" && item.Ref() == closed.sessionID {
 					continue
 				}
-				if item.Worktree.ParentSessionID == closed.sessionID {
+				parent := sessionmodel.Session{Machine: item.Machine, SessionID: item.Worktree.ParentSessionID}
+				if parent.Ref() == closed.sessionID {
 					item.Worktree.ParentSessionID = ""
 					item.Worktree.ParentSessionName = ""
 				}
@@ -962,7 +967,7 @@ func (m teaModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "ctrl+r":
 		return m.toggleWorkspaceSort()
 	case "ctrl+x":
-		return m.closeSelectedWorkspace()
+		return m.requestClose()
 	case "right":
 		if m.listFocused {
 			return m.smearToInput()
@@ -1021,32 +1026,47 @@ func (m teaModel) chooseCurrent() (teaModel, tea.Cmd) {
 	return m, tea.Quit
 }
 
-func (m teaModel) closeSelectedWorkspace() (teaModel, tea.Cmd) {
-	if m.disableClose {
-		return m.refuse()
-	}
+func (m teaModel) requestClose() (teaModel, tea.Cmd) {
 	current, ok := m.list.Current()
-	if !ok || current.Source != "rex" || current.SessionID == "" || m.backend == nil || m.closingSessionID != "" {
+	if !ok || current.Source != "rex" || current.SessionID == "" || m.backend == nil || m.busy() {
 		return m.refuse()
 	}
-	m.closingSessionID = current.SessionID
+	if current.Attached {
+		m.closeError = "Cannot close the session running the picker"
+		return m.refuse()
+	}
+	if m.loadSessions != nil {
+		m.closeError = "Wait for host discovery before closing a session"
+		return m.refuse()
+	}
+	m.pendingClose = &current
+	return m, nil
+}
+
+func (m teaModel) confirmClose(key string) (teaModel, tea.Cmd) {
+	current := *m.pendingClose
+	m.pendingClose = nil
+	if key != "y" {
+		return m, nil
+	}
+	m.closingSessionID = current.Ref()
 	m.closeError = ""
 	m = m.cancelActivePreview()
 	m.previewKey = ""
 	closeCtx, cancel := context.WithCancel(m.workspaceCloseContext)
 	m.cancelWorkspaceClose = cancel
-	return m, closeWorkspaceCommand(closeCtx, cancel, m.backend, current.SessionID)
+	return m, closeWorkspaceCommand(closeCtx, cancel, m.backend, current)
 }
 
 func closeWorkspaceCommand(
 	ctx context.Context,
 	cancel context.CancelFunc,
 	backend Backend,
-	sessionID string,
+	s sessionmodel.Session,
 ) tea.Cmd {
 	return func() tea.Msg {
 		defer cancel()
-		msg := workspaceCloseMsg{sessionID: sessionID, closeErr: backend.CloseWorkspace(ctx, sessionID)}
+		msg := workspaceCloseMsg{sessionID: s.Ref(), closeErr: backend.CloseWorkspace(ctx, s)}
 		if msg.closeErr == nil {
 			msg.result, msg.reloadErr = backend.ReloadPicker(ctx)
 			msg.reloadRan = true
@@ -1198,9 +1218,7 @@ func (m teaModel) keyHelp() string {
 		add("", "ctrl+j", "ctrl+k")
 	}
 	add(" "+sortLabel(m.workspaceSort), "ctrl+r")
-	if !m.disableClose {
-		add(" close", "ctrl+x")
-	}
+	add(" close", "ctrl+x")
 	add(" exit", "esc", "ctrl+c")
 	return strings.Join(items, " · ")
 }

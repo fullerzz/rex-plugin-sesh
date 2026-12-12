@@ -28,7 +28,7 @@ settings key. Click **settings** in the footer, set
 | ++ctrl+r++ | Cycle the order of the Rex sessions: `rex order`, `recent`, `agent`. |
 | ++ctrl+o++ | Switch between the command preview and the pane preview. This is the default of [`keys.cycle_preview_mode`](config/picker.md), which changes or turns off the key. |
 | ++f2++ | Open the settings editor. This is the default of [`keys.open_settings`](config/picker.md#keys), which changes or turns off the key. When `keys.cycle_preview_mode` is `f2` and `keys.open_settings` is unset, this key is **Ctrl+,** instead. |
-| ++ctrl+x++ | Not supported. rex-sesh can't close sessions, so the picker refuses the key. |
+| ++ctrl+x++ | Close the selected local or remote Rex session. Press ++y++ to stop all its programs. Any other key cancels. |
 
 Typing updates the filter, even when the list is focused. Any key that isn't in
 the table goes to the filter, and focus moves back to it.
@@ -37,8 +37,16 @@ When the picker refuses a key, the list shakes, unless `REX_SESH_REDUCE_MOTION`
 is set.
 
 The footer lists the main keys and the current order, for example
-`f2 settings · enter select · ctrl+j/k · ctrl+r rex order · esc exit`.
+`f2 settings · enter select · ctrl+j/k · ctrl+r rex order · ctrl+x close · esc exit`.
 Click the underlined **settings** to open the settings editor.
+
+### Closing a session
+
+Check the name, host and session ID in the confirmation prompt. The ID
+distinguishes sessions with the same name. The session running the
+picker and directory rows cannot be closed. After a successful close the
+picker refreshes the list and keeps your filter. A directory may reappear
+where the session used to be.
 
 ### While a switch runs
 

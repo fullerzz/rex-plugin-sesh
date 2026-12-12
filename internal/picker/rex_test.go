@@ -13,26 +13,65 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDisableCloseRefusesCtrlXAndHidesIt(t *testing.T) {
-	closed := ""
-	m := newTeaModel([]model.Session{{Source: "rex", Name: "api", SessionID: "session:1"}}, Options{
-		DisplayOptions: DisplayOptions{DisableClose: true},
-		Backend: &fakeBackend{closeWorkspace: func(_ context.Context, id string) error {
-			closed = id
-			return nil
-		}},
-	})
-	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
-	m = updated.(teaModel)
-	if cmd != nil {
-		updated, _ = m.Update(cmd())
-		m = updated.(teaModel)
+//nolint:ireturn // Mirror Bubble Tea Update for the two key presses.
+func confirmSelectedClose(t *testing.T, m teaModel) (tea.Model, tea.Cmd) {
+	t.Helper()
+	next, _ := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	require.NotNil(t, next.(teaModel).pendingClose)
+	return next.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+}
+
+func TestCloseConfirmation(t *testing.T) {
+	local := model.Session{Source: "rex", Name: "api", SessionID: "session:1"}
+	remote := local
+	remote.Machine = "build"
+	var closed string
+	m := newTeaModel([]model.Session{remote, local}, Options{Backend: &fakeBackend{
+		closeWorkspace: func(_ context.Context, ref string) error { closed = ref; return nil },
+		reloadPicker:   func(context.Context) (ReloadResult, error) { return ReloadResult{}, errors.New("offline") },
+	}})
+	m.width, m.height = 80, 14
+	next, cmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	require.Nil(t, cmd)
+	view := ansi.Strip(next.View().Content)
+	assert.Contains(t, view, `Close "[build] api"?`)
+	assert.Contains(t, view, "y close · esc cancel")
+	for _, key := range []rune{tea.KeyEscape, tea.KeyEnter, 'n'} {
+		cancelled, cancelCmd := next.(teaModel).update(tea.KeyPressMsg{Code: key})
+		assert.Nil(t, cancelled.(teaModel).pendingClose)
+		assert.Nil(t, cancelCmd)
 	}
 	assert.Empty(t, closed)
-	assert.Empty(t, m.closingSessionID)
-	assert.Equal(t, []string{"api"}, sessionNames(m.list.All))
-	assert.True(t, m.shake.Animating(), "the refused key shakes the picker")
-	assert.NotContains(t, ansi.Strip(m.footerText()), "ctrl+x")
+	next, cmd = next.(teaModel).update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	require.NotNil(t, cmd)
+	next, _ = next.Update(cmd())
+	assert.Equal(t, remote.Ref(), closed)
+	assert.Equal(t, []model.Session{local}, next.(teaModel).list.All)
+}
+
+func TestCloseConfirmationDistinguishesDuplicateLabels(t *testing.T) {
+	name := strings.Repeat("long-label", 10)
+	rows := []model.Session{
+		{Source: "rex", Name: name, SessionID: "session:01a1b790-0e60-776e-9d92-8ecb21782325"},
+		{Source: "rex", Name: name, SessionID: "session:01a1b790-0e60-776e-9d92-8ecb21782326"},
+	}
+	m := newTeaModel(rows, Options{Backend: &fakeBackend{}, DisplayOptions: DisplayOptions{HidePreview: true}})
+	m.width, m.height = 54, 12
+	for i, row := range rows {
+		m.list.Selected = i
+		next, _ := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+		view := ansi.Strip(next.View().Content)
+		assert.Contains(t, view, row.SessionID)
+		assert.NotContains(t, view, rows[1-i].SessionID)
+	}
+}
+
+func TestCloseProtectsPickerSession(t *testing.T) {
+	m := newTeaModel([]model.Session{{Source: "rex", SessionID: "session:1", Attached: true}}, Options{Backend: &fakeBackend{}})
+	next, _ := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	assert.Nil(t, next.(teaModel).pendingClose)
+	assert.Empty(t, next.(teaModel).closingSessionID)
+	assert.Contains(t, next.(teaModel).closeError, "running the picker")
 }
 
 func TestCurrentSessionRowShowsMarker(t *testing.T) {

@@ -3,6 +3,8 @@ package picker
 import (
 	"context"
 
+	"github.com/fullerzz/rex-plugin-sesh/internal/model"
+
 	"github.com/fullerzz/rex-plugin-sesh/internal/settings"
 )
 
@@ -14,9 +16,9 @@ type fakeBackend struct {
 	reloadSettings       func(context.Context, settings.Result) (DisplayOptions, ReloadResult, error)
 }
 
-func (b *fakeBackend) CloseWorkspace(ctx context.Context, id string) error {
+func (b *fakeBackend) CloseWorkspace(ctx context.Context, s model.Session) error {
 	if b.closeWorkspace != nil {
-		return b.closeWorkspace(ctx, id)
+		return b.closeWorkspace(ctx, s.Ref())
 	}
 	return nil
 }

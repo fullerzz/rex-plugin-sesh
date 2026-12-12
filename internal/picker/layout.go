@@ -211,6 +211,16 @@ func (m teaModel) pickerLayers(width int) []bloom.LayerNode {
 	if smear, ok := m.smearLayer(); ok {
 		layers = append(layers, smear)
 	}
+	if s := m.pendingClose; s != nil {
+		title := fmt.Sprintf("Close %q?", s.DisplayName())
+		body := strings.Join([]string{
+			sectionStyle.Render(ansi.Truncate(title, max(1, width-6), "…")),
+			s.SessionID,
+			"All programs in this session will stop.",
+			helpStyle.Render("y close · esc cancel"),
+		}, "\n")
+		layers = append(layers, bloom.Layer(bloom.Box(closingPanel().Padding(0, 1), bloom.Text(body))).Modal())
+	}
 	return layers
 }
 

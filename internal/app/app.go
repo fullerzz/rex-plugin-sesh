@@ -327,7 +327,6 @@ func pickerOptionsFromConfig(ctx context.Context, output io.Writer, cfg config.C
 		WorkspaceSort:                  cfg.TUI.DefaultSort,
 		HideLastWorkspace:              !cfg.TUI.ShowLastWorkspace,
 		LastWorkspaceLabel:             &cfg.History.LastWorkspaceLabel,
-		DisableClose:                   true,
 	}
 }
 

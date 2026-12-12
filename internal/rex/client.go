@@ -309,6 +309,38 @@ func (c *Client) NewSession(ctx context.Context, label, cwd string) (string, err
 	return result.ID, nil
 }
 
+// CallerSession resolves the block again because it can move while the picker is open.
+func (c *Client) CallerSession(ctx context.Context, blockID string) (string, error) {
+	out, err := c.run(ctx, requestTimeout, nil, "whoami", "whoami", "--json")
+	if err != nil {
+		return "", err
+	}
+	var location struct {
+		SessionID string `json:"session_id"`
+		BlockID   string `json:"block_id"`
+	}
+	if err := json.Unmarshal(out, &location); err != nil {
+		return "", fmt.Errorf("decode rex whoami: %w", err)
+	}
+	if location.SessionID == "" || (blockID != "" && location.BlockID != blockID) {
+		return "", errors.New("cannot verify the session running the picker")
+	}
+	return location.SessionID, nil
+}
+
+// CloseSession targets the exact server ID, even when labels are duplicated.
+func (c *Client) CloseSession(ctx context.Context, sessionID string) error {
+	if sessionID == "" {
+		return errors.New("missing Rex session ID")
+	}
+	args, err := json.Marshal(map[string]string{"session_id": sessionID})
+	if err != nil {
+		return err
+	}
+	_, err = c.run(ctx, actionTimeout, nil, "session.destroy", "api", "call", "session.destroy", string(args))
+	return err
+}
+
 // SelectSession asks the Rex app clientID to show sessionID. The app accepts
 // it only while Remote Control is on in its settings.
 func (c *Client) SelectSession(ctx context.Context, clientID, sessionID string) error {

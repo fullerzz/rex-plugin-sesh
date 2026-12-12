@@ -173,7 +173,8 @@ picker.
 
 The picker shakes the list when it refuses a key:
 
-- ++ctrl+x++ would close a session. rex-sesh doesn't support closing sessions.
+- ++ctrl+x++ on a directory or the session running the picker. To close another
+  Rex session, wait for host discovery to finish and select its row.
 - ++enter++ while a switch is still running. The footer reads
   `Switching to NAME…`, or `Opening NAME…` for a directory.
 

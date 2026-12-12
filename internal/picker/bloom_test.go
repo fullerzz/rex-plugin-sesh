@@ -918,7 +918,7 @@ func TestShortPaneKeepsWorkspaceRowAndCloseStatus(t *testing.T) {
 
 			assert.Contains(t, ansi.Strip(m.View().Content), "[rex]     workspace-00")
 
-			updated, closing := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+			updated, closing := confirmSelectedClose(t, m)
 			m = updated.(teaModel)
 			require.NotNil(t, closing)
 			require.Equal(t, "w0", m.closingSessionID)
@@ -1011,7 +1011,7 @@ func TestLoadingPlaceholderShowsWhileWorkspaceCloses(t *testing.T) {
 	m.width, m.height, m.reduceMotion = 120, 20, true
 	updated, _ := m.Update(previewMsg{key: m.previewKey, requestID: m.previewRequestID, text: "API PREVIEW TEXT"})
 	m = updated.(teaModel)
-	updated, _ = m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	updated, _ = confirmSelectedClose(t, m)
 	m = updated.(teaModel)
 	require.Equal(t, "w1", m.closingSessionID)
 	for range 2 { // focus the list, then select web
