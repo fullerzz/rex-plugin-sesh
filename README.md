@@ -91,6 +91,7 @@ then run `rex config reload`.
 | --- | --- |
 | Type | Filter sessions by name or path. |
 | `enter` | Switch the Rex app to the selected session and close the picker. On a directory, open a new Rex session there first. |
+| `ctrl+x` | Close a local or remote Rex session. Press `y` to stop all its programs or `esc` to cancel. The session running the picker is protected. |
 | `ctrl+j` / `ctrl+k`, arrows | Move the selection. |
 | `ctrl+o` | Switch the preview between command output and the session's live screen. Directories keep their command preview. |
 | `f2` | Open the settings editor. Clicking **settings** in the footer does the same. Set `keys.open_settings` to change the key. |

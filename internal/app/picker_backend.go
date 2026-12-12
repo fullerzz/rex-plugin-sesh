@@ -4,22 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"os"
 	"sync"
 
 	"github.com/fullerzz/rex-plugin-sesh/internal/config"
 	"github.com/fullerzz/rex-plugin-sesh/internal/model"
 	pickerpkg "github.com/fullerzz/rex-plugin-sesh/internal/picker"
+	"github.com/fullerzz/rex-plugin-sesh/internal/rex"
 	"github.com/fullerzz/rex-plugin-sesh/internal/settings"
 )
 
 // The native picker switches through the backend, so a refusal keeps it open.
 var _ pickerpkg.Switcher = (*pickerBackend)(nil)
 
-// errCloseUnsupported reports that the picker cannot close sessions yet.
-var errCloseUnsupported = errors.New("closing sessions is not supported yet")
-
-// pickerBackend serves the native picker. It cannot close Rex sessions or
-// report their status yet.
+// pickerBackend serves the native picker.
 type pickerBackend struct {
 	app *App
 	// ctx outlives each reload; display options keep it for later previews.
@@ -49,8 +48,39 @@ func (b *pickerBackend) collect(ctx context.Context, cfg config.Config) (collect
 	return col, err
 }
 
-func (b *pickerBackend) CloseWorkspace(context.Context, string) error {
-	return errCloseUnsupported
+func (b *pickerBackend) CloseWorkspace(ctx context.Context, s model.Session) error {
+	if s.Source != "rex" || s.SessionID == "" || s.Attached {
+		return fmt.Errorf("cannot close %q", s.DisplayName())
+	}
+	client := rex.NewHostClient(s.Machine)
+	if s.Machine == "" {
+		session, block := os.Getenv("REX_SESSION"), os.Getenv("REX_BLOCK")
+		if s.SessionID == session || s.SessionID == b.target.currentSessionID {
+			return errors.New("cannot close the session running the picker")
+		}
+		if block != "" || session != "" || b.target.opener != "" || os.Getenv("REX_SERVER") != "" {
+			current, err := client.CallerSession(ctx, block)
+			if err != nil {
+				return err
+			}
+			if s.SessionID == current {
+				return errors.New("cannot close the session running the picker")
+			}
+		}
+	}
+	if err := client.CloseSession(ctx, s.SessionID); err != nil {
+		return err
+	}
+	if err := invalidateSessionCache(); err != nil {
+		b.app.warnf("%v", err)
+	}
+	if s.Machine == "" {
+		// A failed switch may have left this session cached for a retry.
+		b.app.openedMu.Lock()
+		maps.DeleteFunc(b.app.opened, func(_ string, id string) bool { return id == s.SessionID })
+		b.app.openedMu.Unlock()
+	}
+	return nil
 }
 
 func (b *pickerBackend) ReloadPicker(ctx context.Context) (pickerpkg.ReloadResult, error) {

@@ -333,7 +333,7 @@ func TestTeaModelCtrlXClosesSelectedRexSession(t *testing.T) {
 	m.list.Filter("api")
 	m, _ = m.refreshPreview()
 
-	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	updated, cmd := confirmSelectedClose(t, m)
 	m = updated.(teaModel)
 	require.NotNil(t, cmd)
 	updated, enterCmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -371,7 +371,7 @@ func TestTeaModelCtrlXUpdatesLastWorkspace(t *testing.T) {
 
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 28})
 	m = updated.(teaModel)
-	updated, closeCmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	updated, closeCmd := confirmSelectedClose(t, m)
 	m = updated.(teaModel)
 	updated, _ = m.Update(closeCmd())
 	m = updated.(teaModel)
@@ -396,7 +396,7 @@ func TestTeaModelDoesNotQuitWhileWorkspaceCloseIsPending(t *testing.T) {
 				{Source: "rex", Name: "api", SessionID: "w1"},
 				{Source: "rex", Name: "web", SessionID: "w2"},
 			}, Options{Backend: &fakeBackend{closeWorkspace: func(context.Context, string) error { return nil }}})
-			updated, _ := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+			updated, _ := confirmSelectedClose(t, m)
 			m = updated.(teaModel)
 			if tt.move {
 				m.list.Move(1)
@@ -432,7 +432,7 @@ func TestTeaModelCtrlCCancelsWorkspaceCloseAndQuitsAfterResult(t *testing.T) {
 				{Source: "rex", Name: "api", SessionID: "w1"},
 				{Source: "rex", Name: "web", SessionID: "w2"},
 			}, tt.opts)
-			updated, closeCmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+			updated, closeCmd := confirmSelectedClose(t, m)
 			m = updated.(teaModel)
 			updated, _ = m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 			m = updated.(teaModel)
@@ -458,7 +458,7 @@ func TestTeaModelCtrlXRestoresDeduplicatedSessionAfterClose(t *testing.T) {
 		}}, nil
 	}}})
 
-	updated, closeCmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	updated, closeCmd := confirmSelectedClose(t, m)
 	m = updated.(teaModel)
 	m.list.Move(1)
 	updated, _ = m.Update(closeCmd())
@@ -480,7 +480,7 @@ func TestTeaModelCtrlXRetainsActiveWorkspacesWhenReloadFails(t *testing.T) {
 
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 28})
 	m = updated.(teaModel)
-	updated, closeCmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	updated, closeCmd := confirmSelectedClose(t, m)
 	m = updated.(teaModel)
 	updated, _ = m.Update(closeCmd())
 	m = updated.(teaModel)
@@ -511,7 +511,7 @@ func TestTeaModelCtrlXClearsClosedParentWhenReloadFails(t *testing.T) {
 		return ReloadResult{LastSessionUnknown: true}, errors.New("workspace list failed")
 	}}})
 
-	updated, closeCmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	updated, closeCmd := confirmSelectedClose(t, m)
 	m = updated.(teaModel)
 	updated, _ = m.Update(closeCmd())
 	m = updated.(teaModel)
@@ -540,7 +540,7 @@ func TestTeaModelCtrlXRefreshesHerdrMetadataWhenSessionReloadFails(t *testing.T)
 
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 28})
 	m = updated.(teaModel)
-	updated, closeCmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	updated, closeCmd := confirmSelectedClose(t, m)
 	m = updated.(teaModel)
 	updated, _ = m.Update(closeCmd())
 	m = updated.(teaModel)
@@ -559,7 +559,7 @@ func TestTeaModelCtrlXGroupsReloadedWorktreeFamily(t *testing.T) {
 		}}, nil
 	}}})
 
-	updated, closeCmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	updated, closeCmd := confirmSelectedClose(t, m)
 	m = updated.(teaModel)
 	updated, _ = m.Update(closeCmd())
 	m = updated.(teaModel)
@@ -573,7 +573,7 @@ func TestTeaModelCtrlXKeepsWorkspaceWhenCloseFails(t *testing.T) {
 		{Source: "rex", Name: "web", SessionID: "w2"},
 	}, Options{Backend: &fakeBackend{closeWorkspace: func(context.Context, string) error { return errors.New("close failed") }}})
 
-	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	updated, cmd := confirmSelectedClose(t, m)
 	m = updated.(teaModel)
 	m.list.Move(1)
 	m, _ = m.refreshPreview()
@@ -591,7 +591,7 @@ func TestTeaModelCtrlXKeepsWorkspaceWhenCloseFails(t *testing.T) {
 func TestTeaModelCtrlXRefreshesPreviewWhenCloseFails(t *testing.T) {
 	m := newTeaModel([]model.Session{{Source: "rex", Name: "api", SessionID: "w1"}}, Options{Backend: &fakeBackend{closeWorkspace: func(context.Context, string) error { return errors.New("close failed") }}})
 
-	updated, closeCmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	updated, closeCmd := confirmSelectedClose(t, m)
 	m = updated.(teaModel)
 	updated, previewCmd := m.Update(closeCmd())
 	m = updated.(teaModel)
@@ -1705,7 +1705,7 @@ func TestTeaModelCancelsRestartedPreviewWhenQuittingPendingClose(t *testing.T) {
 		return ctx.Err()
 	}}})
 	m.listFocused = true
-	updated, closeCmd := m.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	updated, closeCmd := confirmSelectedClose(t, m)
 	m = updated.(teaModel)
 	closeResult := make(chan tea.Msg, 1)
 	go func() { closeResult <- closeCmd() }()
@@ -2035,7 +2035,8 @@ func TestTeaModelHidePreviewShowsWorkspaceCloseProgressInFooter(t *testing.T) {
 	m := newTeaModel([]model.Session{{Source: "rex", Name: "api", SessionID: "w1"}}, Options{DisplayOptions: DisplayOptions{HidePreview: true}, Backend: &fakeBackend{closeWorkspace: func(context.Context, string) error { return nil }}})
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 28})
 	m = updated.(teaModel)
-	m, _ = m.closeSelectedWorkspace()
+	next, _ := confirmSelectedClose(t, m)
+	m = next.(teaModel)
 	t.Cleanup(func() {
 		if m.cancelWorkspaceClose != nil {
 			m.cancelWorkspaceClose()

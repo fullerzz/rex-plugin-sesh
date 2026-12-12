@@ -13,6 +13,10 @@ import (
 )
 
 func (a *App) settingsSaved(_ string) error {
+	return invalidateSessionCache()
+}
+
+func invalidateSessionCache() error {
 	dir := stateDir()
 	if dir == "" {
 		return nil
@@ -23,6 +27,7 @@ func (a *App) settingsSaved(_ string) error {
 	}
 	return nil
 }
+
 func (a *App) editSettings(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("config edit", flag.ContinueOnError)
 	fs.SetOutput(a.Err)

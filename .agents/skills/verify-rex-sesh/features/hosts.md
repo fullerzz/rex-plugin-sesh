@@ -32,7 +32,7 @@ Use `rex --autostart=false hosts --json` and `rex --autostart=false -S rex-buntu
 )
 ```
 
-**Host-local layer.** This optional probe creates a temporary session on the host. Run only when authorized for host probes. Require an existing host install, Remote Control and exclusive ownership of the new probe. Use a fresh `zz-` label and save the creation response:
+**POSIX host-local layer.** This optional probe creates a temporary session on the host. Run only when authorized for host probes. Require an existing host install, Remote Control and exclusive ownership of the new probe. Use a fresh `zz-` label and save the creation response:
 
 ```sh
 HOST=rex-buntu26
@@ -40,11 +40,12 @@ probe="zz-sesh-probe-$(date +%s)-$$"
 rex --autostart=false -S "$HOST" new --cwd /home/zach --json "$probe" > "$EVIDENCE/host-new.json"
 ```
 
-Set `SID` to the session ID from that response. Check its label against the host's session list; if creation was ambiguous, inspect the list before retrying. Use the actual bin and launcher literals emitted by this build. The script runs on the Mac and sends the layer request to the host.
+Set `SID` to the session ID from that response. Check its label against the host's session list. If creation was ambiguous, inspect the list before retrying. Extract the checkout's multiline launcher. An empty shell argument zero makes it look for the host's own binary in ~/.local/bin or PATH. Windows uses the separate PowerShell launcher and needs a Windows host.
 
 ```sh
 "$TARGET_REPO/bin/rex-sesh" lua > "$EVIDENCE/host-module.lua"
-sed -n -e '/^local bin = /p' -e '/^    local start = /p' "$EVIDENCE/host-module.lua" > "$EVIDENCE/host-probe.lua"
+sed -n '/^local START = \[\[$/,/^\]\]$/p' "$EVIDENCE/host-module.lua" > "$EVIDENCE/host-probe.lua"
+test -s "$EVIDENCE/host-probe.lua" || exit 1
 cat >> "$EVIDENCE/host-probe.lua" <<'LUA'
 local sid = assert(rex.args.sid)
 local attached = assert(rex.call("session.attach", {session_id = sid}))
@@ -52,7 +53,7 @@ return assert(rex.session.new_layer{
   session_id = sid, window_id = assert(attached.view.active_window_id), focus = false,
   bounds = {0.1, 0.1, 0.8, 0.8},
   layout = rex.layout.block{flavor = "com.superlogical.terminal.shell",
-    options = {command = {"/bin/sh", "-c", start, bin, "picker"}}},
+    options = {command = {"/bin/sh", "-c", START, "", "picker"}}},
 })
 LUA
 rex --autostart=false -S "$HOST" do "$EVIDENCE/host-probe.lua" sid="$SID" --json > "$EVIDENCE/host-layer.json"
@@ -60,7 +61,7 @@ B=$(jq -er '.block_ids[0] | select(type == "string" and startswith("block:"))' "
 rex --autostart=false -S "$HOST" capture -b "$B" --trim > "$EVIDENCE/host-frame.txt"
 ```
 
-Wait for the host rows and ◆ on the probe (move the selection off it if needed). Confirm the Mac path is absent on the target before claiming the host fallback ran. Send Esc to that block with the same `-S`, confirm capture reports that exact block missing, then `rex --autostart=false -S "$HOST" kill "$SID"`. Confirm the recorded ID disappeared from that server's session list. On failure still remove the owned probe by its verified ID.
+Wait for the host rows and ◆ on the probe (move the selection off it if needed). Recapture after redraw. Send Esc to that block with the same `-S`, confirm capture reports that exact block missing, then `rex --autostart=false -S "$HOST" kill "$SID"`. Confirm the recorded ID disappeared from that server's session list. On failure still remove the owned probe by its verified ID.
 
 ## Gotchas
 
