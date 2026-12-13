@@ -27,7 +27,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - name: Run agent
-        uses: pullfrog/pullfrog@e30013c85cfa32358d015fd6dfb16b4fe02fdd40 # v0.1.169
+        uses: pullfrog/pullfrog@3d7318c167f71faca9a3f0382a6ee33d9039b201 # v0.1.179
         with:
           prompt: ${{ inputs.prompt }}
         env:
