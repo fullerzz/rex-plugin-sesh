@@ -131,8 +131,9 @@ For a session on this machine, or a directory, the picker uses the first of:
 4. The only Rex app connected to this machine's server.
 5. With several apps connected, the only one attached to the session that holds
    the picker.
-6. If several apps are attached, the one Rex identifies as the owner of the
-   picker's terminal block (`REX_BLOCK`).
+6. For a remote picker opened by key or palette, the attached app that owns
+   the new picker block. A manual run skips this step because another device
+   may own the existing terminal.
 
 Otherwise the switch fails with "2 Rex apps are connected; choose one with
 --client", with the number of apps. With no app connected, it fails with

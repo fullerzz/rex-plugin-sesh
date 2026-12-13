@@ -409,9 +409,15 @@ func (a *App) runPicker(ctx context.Context, cfgPath string, jsonOut, fzfPicker 
 		return a.printSessions(col.Sessions, true)
 	}
 	target.currentSessionID = col.CurrentSessionID
-	target.pickerBlockID = os.Getenv("REX_BLOCK")
+	if os.Getenv("REX_SESH_REMOTE_LAYER") == "1" {
+		target.pickerBlockID = os.Getenv("REX_BLOCK")
+	}
 	// Without a known app the picker still opens, with no history.
 	target.app, _ = historyApp(ctx, rex.NewClient(), target)
+	if target.pickerBlockID != "" && target.client == "" && target.opener == "" && os.Getenv("REX_CLIENT") == "" {
+		// Keep the app found at launch even if ownership changes before Enter.
+		target.client = target.app.ID
+	}
 	backend := &pickerBackend{app: a, ctx: ctx, cfg: cfg, activeConfigPath: activeConfigPath, target: target}
 	opts := backend.withHistory(pickerOptionsFromConfig(ctx, a.Out, cfg), col)
 	var selected model.Session

@@ -112,8 +112,8 @@ If you set `REX_SESH_REX_BIN`, check that it names a working `rex` binary.
 rex-sesh switches one Rex app. When the picker isn't told which, it uses
 `REX_CLIENT`, then the only connected app. With several apps connected, it
 tries the only app attached to the picker's session. If several are attached,
-it checks which one owns the picker's terminal block. If Rex can't identify
-an owner among those apps, the switch fails with:
+a remote picker opened by key or palette checks which one owns its new block.
+If the choice is still ambiguous, the switch fails with:
 
 ```text
 N Rex apps are connected; choose one with --client
@@ -124,7 +124,8 @@ N Rex apps are connected; choose one with --client
 
 Your key or the command palette passes the app ID to a local picker.
 A picker running on another host has to identify the app there because each
-server assigns its own IDs. Update `rex-sesh` on the host running the picker.
+server assigns its own IDs. Update the Lua module on the machine where you
+opened the picker and `rex-sesh` on the host running it.
 If the warning persists, run `rex client ls` on that host and pass the app's
 ID or label to `rex-sesh picker --client ID`, or set `REX_CLIENT`.
 

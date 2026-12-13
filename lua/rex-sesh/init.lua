@@ -112,9 +112,16 @@ local function picker(bin, ctx, focus)
   -- From a key or the palette, ctx.client_id is the app that opened the
   -- picker: the app to switch, which shows the picker's session. From the
   -- CLI it is the rex command itself, so the picker finds the app instead.
-  if not remote and ctx.client_id and (ctx.origin == "key" or ctx.origin == "palette") then
-    argv[#argv + 1] = "--opener"
-    argv[#argv + 1] = ctx.client_id
+  local env
+  if ctx.client_id and (ctx.origin == "key" or ctx.origin == "palette") then
+    if remote then
+      -- Only a fresh picker layer can use its owner to identify the app.
+      -- An existing terminal may still belong to a different device.
+      env = { REX_SESH_REMOTE_LAYER = "1" }
+    else
+      argv[#argv + 1] = "--opener"
+      argv[#argv + 1] = ctx.client_id
+    end
   end
   return assert(rex.session.new_layer{
     window_id = window,
@@ -122,7 +129,7 @@ local function picker(bin, ctx, focus)
     focus = focus,
     layout = rex.layout.block{
       flavor = "com.superlogical.terminal.shell",
-      options = { command = argv, shell = shell },
+      options = { command = argv, shell = shell, env = env },
     },
   })
 end

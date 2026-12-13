@@ -287,7 +287,12 @@ rex = {
   layout = { block = function(b) return b end },
 }
 ` + src + `
-actions.sesh_picker.run({block_id="block:1", origin="key", client_id="client:mac", server=` + server + `}, {})
+local host = ` + server + `
+for _, origin in ipairs({"cli", "palette", "key"}) do
+  actions.sesh_picker.run({block_id="block:1", origin=origin, client_id="client:mac", server=host}, {})
+  local env = layer.layout.options.env or {}
+  assert(env.REX_SESH_REMOTE_LAYER == (host and origin ~= "cli" and "1" or nil))
+end
 io.write(layer.layout.options.shell or "", "\0")
 for _, a in ipairs(layer.layout.options.command) do io.write(a, "\0") end
 `

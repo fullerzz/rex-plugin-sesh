@@ -25,6 +25,14 @@ func (f *fakeRunner) Run(_ context.Context, bin string, args []string, stdin []b
 	return []byte(f.stdout), []byte(f.stderr), f.err
 }
 
+func TestBlockOwnerRequiresMatchingSessionAndBlock(t *testing.T) {
+	runner := &fakeRunner{stdout: `{"session_id":"session:1","block":{"block_id":"block:1","owner":"client:mac"}}`}
+	client := &Client{Bin: "rex", Runner: runner}
+	assert.Equal(t, "client:mac", client.BlockOwner(t.Context(), "session:1", "block:1"))
+	assert.Empty(t, client.BlockOwner(t.Context(), "session:2", "block:1"))
+	assert.Empty(t, client.BlockOwner(t.Context(), "session:1", "block:2"))
+}
+
 func TestSessionsRunsEmbeddedScriptWithoutAutostart(t *testing.T) {
 	runner := &fakeRunner{stdout: `{"sessions":[]}`}
 	_, err := (&Client{Bin: "/opt/rex", Runner: runner}).Sessions(t.Context(), "block:7")
