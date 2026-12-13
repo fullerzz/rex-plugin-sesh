@@ -229,6 +229,26 @@ func (c *Client) Hosts(ctx context.Context) ([]string, error) {
 	return labels, nil
 }
 
+// BlockOwner returns the client that owns this terminal, or "" if Rex
+// cannot confirm ownership in the expected session.
+func (c *Client) BlockOwner(ctx context.Context, sessionID, blockID string) string {
+	out, err := c.run(ctx, requestTimeout, nil, "block inspect", "block", "inspect", "--json", "--", blockID)
+	if err != nil {
+		return ""
+	}
+	var result struct {
+		SessionID string `json:"session_id"`
+		Block     struct {
+			ID    string `json:"block_id"`
+			Owner string `json:"owner"`
+		} `json:"block"`
+	}
+	if json.Unmarshal(out, &result) != nil || result.SessionID != sessionID || result.Block.ID != blockID {
+		return ""
+	}
+	return result.Block.Owner
+}
+
 // AppClients lists the connected Rex apps, leaving out command-line and other
 // clients. With sessionID set, it lists only apps attached to that session.
 func (c *Client) AppClients(ctx context.Context, sessionID string) ([]AppClient, error) {

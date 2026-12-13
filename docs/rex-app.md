@@ -278,8 +278,9 @@ The picker on a host works from that host's point of view:
   sessions only if the host lists this machine as one of its hosts.
 - It reads its configuration from the host's own config locations.
 - It switches the only Rex app connected to that host. With several, it
-  switches the only one attached to the session you opened it from. Otherwise
-  the switch fails, and the picker shows the reason.
+  checks which apps are attached to the session you opened it from.
+  If several are attached, the picker switches the app that owns its terminal
+  block. If Rex can't identify that app, the picker asks you to specify a client.
 
 ### Install rex-sesh on a host
 

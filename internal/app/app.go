@@ -409,6 +409,7 @@ func (a *App) runPicker(ctx context.Context, cfgPath string, jsonOut, fzfPicker 
 		return a.printSessions(col.Sessions, true)
 	}
 	target.currentSessionID = col.CurrentSessionID
+	target.pickerBlockID = os.Getenv("REX_BLOCK")
 	// Without a known app the picker still opens, with no history.
 	target.app, _ = historyApp(ctx, rex.NewClient(), target)
 	backend := &pickerBackend{app: a, ctx: ctx, cfg: cfg, activeConfigPath: activeConfigPath, target: target}
@@ -447,6 +448,8 @@ type switchTarget struct {
 	opener string
 	// currentSessionID is the session that holds the picker, or "".
 	currentSessionID string
+	// pickerBlockID identifies the terminal running the picker on this server.
+	pickerBlockID string
 	// app is the app to switch, as historyApp finds it, or the zero
 	// AppClient when it is unknown.
 	app rex.AppClient
@@ -568,14 +571,15 @@ func (a *App) openDirectory(ctx context.Context, client *rex.Client, s model.Ses
 
 // appLister lists connected Rex apps; *rex.Client implements it.
 type appLister interface {
+	BlockOwner(ctx context.Context, sessionID, blockID string) string
 	InspectApp(ctx context.Context, selector string) (rex.AppClient, error)
 	AppClients(ctx context.Context, sessionID string) ([]rex.AppClient, error)
 }
 
 // resolveClient picks the Rex app to switch: --client, then --opener, then
 // REX_CLIENT, then the only connected app. With several apps, the only one attached to the
-// picker's session wins. Rex apps attach to many sessions, so that rarely
-// narrows the choice; otherwise the user names one with --client.
+// picker's session wins. If several are attached, use the picker terminal's
+// owner on this server, since a remote launch cannot pass a local opener ID.
 func resolveClient(ctx context.Context, apps appLister, target switchTarget) (string, error) {
 	app, _, err := resolveApp(ctx, apps, target)
 	return app.ID, err
@@ -611,6 +615,14 @@ func resolveApp(ctx context.Context, apps appLister, target switchTarget) (app r
 		}
 		if len(attached) == 1 {
 			return attached[0], true, nil
+		}
+		if len(attached) > 1 && target.pickerBlockID != "" {
+			owner := apps.BlockOwner(ctx, target.currentSessionID, target.pickerBlockID)
+			for _, candidate := range attached {
+				if owner != "" && candidate.ID == owner {
+					return candidate, true, nil
+				}
+			}
 		}
 	}
 	return rex.AppClient{}, false, fmt.Errorf("%d Rex apps are connected; choose one with --client", len(all))
