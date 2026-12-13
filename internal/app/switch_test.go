@@ -287,6 +287,11 @@ esac`)
 	t.Setenv("REX_SESH_REMOTE_LAYER", "1")
 	require.NoError(t, a.Run(t.Context(), args))
 	assert.Len(t, callsMatching(t, log, "block inspect"), 1)
+	// An owner that appears after startup may belong to another device.
+	t.Setenv("FAKE_OWNER", "")
+	require.EqualError(t, a.Run(t.Context(), args), "2 Rex apps are connected; choose one with --client")
+	assert.Len(t, callsMatching(t, log, "block inspect"), 2, "only one inspection per launch, even when no owner was found")
+	t.Setenv("FAKE_OWNER", "client:b2")
 	row.Machine = "macbook"
 	require.NoError(t, a.switchTo(t.Context(), target, row))
 	t.Setenv("FAKE_OWNER", "client:b1")
