@@ -278,8 +278,10 @@ The picker on a host works from that host's point of view:
   sessions only if the host lists this machine as one of its hosts.
 - It reads its configuration from the host's own config locations.
 - It switches the only Rex app connected to that host. With several, it
-  switches the only one attached to the session you opened it from. Otherwise
-  the switch fails, and the picker shows the reason.
+  checks which apps are attached to the session you opened it from.
+  If several are attached, a key or palette launch uses the app that owns the
+  new picker block. Update both the Lua module on this machine and the binary
+  on the host for this to work.
 
 ### Install rex-sesh on a host
 

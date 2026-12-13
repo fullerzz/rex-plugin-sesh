@@ -25,6 +25,8 @@ type fakeApps struct {
 	calls  []string
 }
 
+func (f *fakeApps) BlockOwner(context.Context, string, string) string { return "" }
+
 func (f *fakeApps) AppClients(_ context.Context, sessionID string) ([]rex.AppClient, error) {
 	f.calls = append(f.calls, sessionID)
 	ids := f.all
@@ -256,6 +258,54 @@ case "$*" in
   *"session.select"*) ;;
   *) printf '%s' '{"sessions":[{"session_id":"session:1","label":"api"}]}' ;;
 esac`
+
+func TestPickerSwitchUsesBlockOwnerWithTwoAttachedApps(t *testing.T) {
+	useHistoryDir(t)
+	log := filepath.Join(t.TempDir(), "rex.log")
+	t.Setenv("FAKE_REX_LOG", log)
+	useFakeRex(t, `printf '%s\n' "$*" >> "$FAKE_REX_LOG"
+case "$*" in
+  *"-S macbook client ls"*) echo '{"clients":[{"client_id":"client:m1","info":{"kind":"app","label":"Mac"}},{"client_id":"client:m2","info":{"kind":"app","label":"PC"}}]}' ;;
+  *"client ls"*) echo '{"clients":[{"client_id":"client:b1","info":{"kind":"app","label":"PC"}},{"client_id":"client:b2","info":{"kind":"app","label":"Mac"}}]}' ;;
+  *"block inspect --json -- block:picker") printf '{"session_id":"session:shared","block":{"block_id":"block:picker","owner":"%s"}}' "$FAKE_OWNER" ;;
+  *"hosts --json"*) echo '{"hosts":[]}' ;;
+  *"do -"*) echo '{"sessions":[{"session_id":"session:shared","label":"shared","current":true},{"session_id":"session:9","label":"web"}]}' ;;
+  *"session.select"*) ;;
+  *) exit 1 ;;
+esac`)
+	target := switchTarget{currentSessionID: "session:shared", pickerBlockID: "block:picker"}
+	row := model.Session{Source: "rex", SessionID: "session:9"}
+	a := &App{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}
+	t.Setenv("FAKE_OWNER", "client:b2")
+	t.Setenv("REX_BLOCK", "block:picker")
+	configureFakeSources(t, "")
+	useFakeFZF(t, "\tweb\t")
+	args := []string{"picker", "--fzf", "--config", writeConfig(t, "version = 1\n")}
+	t.Setenv("REX_SESH_REMOTE_LAYER", "")
+	require.EqualError(t, a.Run(t.Context(), args), "2 Rex apps are connected; choose one with --client")
+	assert.Empty(t, callsMatching(t, log, "block inspect"))
+	t.Setenv("REX_SESH_REMOTE_LAYER", "1")
+	require.NoError(t, a.Run(t.Context(), args))
+	assert.Len(t, callsMatching(t, log, "block inspect"), 1)
+	// An owner that appears after startup may belong to another device.
+	t.Setenv("FAKE_OWNER", "")
+	require.EqualError(t, a.Run(t.Context(), args), "2 Rex apps are connected; choose one with --client")
+	assert.Len(t, callsMatching(t, log, "block inspect"), 2, "only one inspection per launch, even when no owner was found")
+	t.Setenv("FAKE_OWNER", "client:b2")
+	row.Machine = "macbook"
+	require.NoError(t, a.switchTo(t.Context(), target, row))
+	t.Setenv("FAKE_OWNER", "client:b1")
+	require.NoError(t, a.switchTo(t.Context(), target, row))
+	for _, owner := range []string{"", "client:gone"} {
+		t.Setenv("FAKE_OWNER", owner)
+		require.EqualError(t, a.switchTo(t.Context(), target, row), "2 Rex apps are connected; choose one with --client")
+	}
+	assert.Equal(t, []string{
+		"--autostart=false -C client:b2 do session.select session_id=session:9",
+		"--autostart=false -S macbook -C client:m1 do session.select session_id=session:9",
+		"--autostart=false -S macbook -C client:m2 do session.select session_id=session:9",
+	}, selectCalls(t, log))
+}
 
 func TestSwitchSelectsAHostSessionThroughTheHost(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "rex.log")
