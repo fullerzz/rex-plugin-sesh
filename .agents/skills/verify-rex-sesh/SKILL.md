@@ -1,7 +1,6 @@
 ---
 name: verify-rex-sesh
 description: Verify the rex-sesh CLI, native Rex picker, Lua action and host launcher after catalog, integration, preview or keybinding changes.
-disable-model-invocation: true
 ---
 
 # Verify rex-sesh
